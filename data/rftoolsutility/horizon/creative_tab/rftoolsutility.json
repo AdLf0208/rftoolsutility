@@ -32,7 +32,8 @@
     "rftoolsutility:poison_module",
     "rftoolsutility:glowing_module",
     "rftoolsutility:blindness_module",
-    "rftoolsutility:saturation_module"
+    "rftoolsutility:saturation_module",
+    "rftoolsutility:slowness_module"
   ],
   "title": "itemGroup.rftoolsutility"
 }

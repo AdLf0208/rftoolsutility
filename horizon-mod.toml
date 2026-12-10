@@ -1,6 +1,6 @@
 id = "rftoolsutility"
 name = "RFTools Utility"
-version = "0.2.30"
+version = "0.2.31"
 description = """A port of RFTools Utility for Horizon: the tank, a 32,000 mB fluid tank that holds
 one fluid at a time, takes and gives a bucket on a right click, exposes the fluid
 capability on every face and shows its fill level through the jar's own nine textures;
@@ -47,7 +47,8 @@ distinct `minecraft:water_breathing` at amplifier 0 for 0.001, the poison module
 distinct `minecraft:poison` at amplifier 1 for 0.02, the glowing module an eighth distinct
 `minecraft:glowing` at amplifier 0 for 0.001, and the blindness module a ninth distinct
 `minecraft:blindness` at amplifier 0 for 0.01, and the saturation module a tenth distinct
-`minecraft:saturation` at amplifier 0 for 0.001, so ten ids/amplifiers are carried and seven fit
+`minecraft:saturation` at amplifier 0 for 0.001, and the slowness module an eleventh distinct
+`minecraft:slowness` at amplifier 3 for 0.012, so eleven ids/amplifiers are carried and seven fit
 in the artefact's slots at once.
 `/rftoolsutility environmental` reads the player's own full effect list
 (`effects=id@amp,…`) back from the game.

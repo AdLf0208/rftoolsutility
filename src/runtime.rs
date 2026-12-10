@@ -2001,6 +2001,15 @@ pub const SATURATION_RF_PER_TICK: f32 = 0.001;
 /// Slice 30: `EnvironmentalControllerItem.createSaturationModule()`'s
 /// `PotionEffectModule.create("saturation", 0, …)` — amplifier 0 (saturation I).
 pub const SATURATION_AMPLIFIER: i32 = 0;
+/// Slice 31: `EnvironmentalConfiguration.SLOWNESS_RFPERTICK` (`slownessRFPerTick`, default
+/// 0.012) — FE per tick per unit of volume for the slowness module. The artefact passes an
+/// availability flag (`slownessAvailable`, default false) to `createSlownessModule()`; the
+/// pin has no mod-config surface, so the port bakes the module's functional state (slowness
+/// applies to players), exactly as it did for poison and blindness.
+pub const SLOWNESS_RF_PER_TICK: f32 = 0.012;
+/// Slice 31: `EnvironmentalControllerItem.createSlownessModule()`'s
+/// `PotionEffectModule.create("slowness", 3, …)` — amplifier 3 (slowness IV).
+pub const SLOWNESS_AMPLIFIER: i32 = 3;
 
 /// The artefact's carried module table: `(amplifier, FE/tick/volume)` per module id, read from
 /// `EnvironmentalControllerItem.create*Module()` and `EnvironmentalConfiguration`. Regeneration
@@ -2020,6 +2029,7 @@ pub fn environmental_module(id: &str) -> Option<(i32, f32)> {
         "glowing" => Some((GLOWING_AMPLIFIER, GLOWING_RF_PER_TICK)),
         "blindness" => Some((BLINDNESS_AMPLIFIER, BLINDNESS_RF_PER_TICK)),
         "saturation" => Some((SATURATION_AMPLIFIER, SATURATION_RF_PER_TICK)),
+        "slowness" => Some((SLOWNESS_AMPLIFIER, SLOWNESS_RF_PER_TICK)),
         _ => None,
     }
 }
@@ -2067,6 +2077,7 @@ pub fn environmental_module_potion(id: &str) -> Option<&'static str> {
         "glowing" => Some("minecraft:glowing"),
         "blindness" => Some("minecraft:blindness"),
         "saturation" => Some("minecraft:saturation"),
+        "slowness" => Some("minecraft:slowness"),
         _ => None,
     }
 }
@@ -5003,6 +5014,82 @@ mod tests {
             ]),
             vec![
                 ("minecraft:saturation", 0),
+                ("minecraft:regeneration", 2),
+                ("minecraft:haste", 0),
+                ("minecraft:speed", 0),
+                ("minecraft:night_vision", 0),
+                ("minecraft:luck", 0),
+                ("minecraft:water_breathing", 0),
+                ("minecraft:poison", 1),
+            ]
+        );
+    }
+
+    // Slice 31: `createSlownessModule()` at f799314 is
+    //   PotionEffectModule.create("slowness", 3, BUFF_SLOWNESS, SLOWNESS_RFPERTICK.get(),
+    //                             () -> slownessAvailable.get())
+    // with `slownessRFPerTick` default 0.012 (EnvironmentalConfiguration.java:130-135) and an
+    // availability flag (default false); the pin has no mod-config surface, so the port bakes
+    // the functional state (slowness applies to players), exactly as for poison/blindness.
+    // `minecraft:slowness` is fx(1, "slowness", 9154528, H) at this pin (potions.rs:62):
+    // registered, distinct, and non-instant, so it persists in the player's `effects=`.
+    #[test]
+    fn the_slowness_module_names_minecraft_slowness_at_amplifier_three_and_its_own_cost() {
+        assert_eq!(environmental_module("slowness"), Some((3, 0.012)));
+        assert_eq!(
+            environmental_module_potion("slowness"),
+            Some("minecraft:slowness")
+        );
+    }
+
+    #[test]
+    fn slowness_pays_its_own_truncated_cost_and_the_installable_seven_slot_rate() {
+        let volume = environmental_volume(20, 100, 104);
+        assert_eq!(volume, 6283);
+        // (int)(0.012 x 6283) = 75; this is the module's own truncated contribution.
+        assert_eq!(environmental_module_total(&["slowness"], volume), 75);
+        // The installable seven-slot set with slowness replacing poison:
+        // 28 + 6 + 6 + 6 + 12 + 6 + 75 = 139, doubled = 278. (Slice 30's `## Next slice`
+        // provisional `145`/`290` double-counted 6; the measured sum here is 139.)
+        let seven_with_slowness = [
+            "regenerationplus",
+            "haste",
+            "speed",
+            "nightvision",
+            "luck",
+            "waterbreathing",
+            "slowness",
+        ];
+        assert_eq!(
+            environmental_module_total(&seven_with_slowness, volume),
+            139
+        );
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&seven_with_slowness, volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            278
+        );
+    }
+
+    #[test]
+    fn slowness_is_an_eleventh_distinct_potion_in_slot_order() {
+        assert_eq!(
+            environmental_effects(&[
+                "slowness",
+                "regenerationplus",
+                "haste",
+                "speed",
+                "nightvision",
+                "luck",
+                "waterbreathing",
+                "poison",
+            ]),
+            vec![
+                ("minecraft:slowness", 3),
                 ("minecraft:regeneration", 2),
                 ("minecraft:haste", 0),
                 ("minecraft:speed", 0),

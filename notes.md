@@ -6374,3 +6374,208 @@ The concrete `ctl` check is `/rftoolsutility environmental <pos> <nonce>` readin
 by a positive multiple of 290 over 65 ticks; the control is a controller with the module removed
 reading `effects=none`; `SELFTEST_AT=environmental12` inverts the amplifier and must end `EXIT:1`.
 The `BuffEModule` half stays `blocked(no-player-buff-oracle)`; re-check at every new pin.
+
+## Slice 31 — the slowness module (0.2.31, 2026-12-10, SDK 11cd443)
+
+**Family restated in one sentence:** carry the artefact's `createSlownessModule()`
+(`PotionEffectModule.create("slowness", 3, BUFF_SLOWNESS, SLOWNESS_RFPERTICK.get(),
+() -> slownessAvailable.get())`, `slownessRFPerTick` default **0.012**, availability flag
+default false) as a twelfth module item whose distinct `minecraft:slowness` effect at
+amplifier 3 the environmental controller applies to players in its area at
+`(int)(0.012 × volume)` FE/tick per module.
+
+Class **content**, tier **machines** — one carried module item and its id/amplifier/cost on the
+seven-slot rule/tick slices 20–30 already proved; no new block entity, container, energy domain,
+tick, GUI or renderer. MIT, ours on `main` → **Update 0.2.31**. Pin `11cd4438f…` / `e59da909…`.
+
+### The artefact's exact numbers (re-derived at dispatch, not trusted from the brief)
+
+| Number | Value | Source |
+|---|---|---|
+| potion | `minecraft:slowness` (an eleventh distinct id; twelfth module item) | `createSlownessModule()`, `EnvironmentalControllerItem.java:165-170` at `f799314` |
+| amplifier | 3 (slowness IV) | the same call |
+| cost | 0.012 FE/tick/volume | `SLOWNESS_RFPERTICK`, `slownessRFPerTick` (`EnvironmentalConfiguration.java:130-132`) |
+| availability | `slownessAvailable` default **false** ("make the slowness module work on players", `:133-135`) | baked functional, as for poison (slice 27) and blindness (slice 29): the pin has no mod-config surface |
+| per-module truncation | `(int)(rf × 6283)` each, then summed | `EnvironmentalControllerTileEntity.java:376` |
+| mode multiplier | 2.0 in `MODE_ALL`/hostile/passive/mobs | `getPowerMultiplier()` |
+| cadence / duration | 180 / 540 ticks | `PotionEffectModule.MAXTICKS` |
+| module slots | **7** | `ENV_MODULES = 7` |
+
+Volume `(int)(20² × π × 5)` = **6283**. Slowness's own truncation `(int)(0.012 × 6283)` = **75**.
+Seven-slot set with slowness replacing poison: `28+6+6+6+12+6+75 = 139`, `MODE_ALL` ×2 → **278**
+(the poison baseline stays **378**). **Correction:** slice 30's `## Next slice` provisional
+`145`/`rf=290` double-counted 6 (the six carried slots sum to 64, and 64+75=139); the unit test
+first asserted 145 and failed `left: 139 right: 145` before the expectation was corrected. The
+provisional amplifier/cost (3, 0.012) and truncation (75) were correct.
+
+- The jar carries all four content files: `assets/rftoolsutility/models/item/slowness_module.json`,
+  `.../textures/item/envmodules/slownessmoduleitem.png`,
+  `data/rftoolsutility/advancement/recipes/misc/slowness_module.json`,
+  `data/rftoolsutility/recipe/slowness_module.json` (`unzip -l … | grep -i slowness`); the lang
+  lines name it "Slowness Module" / "This module gives slowness when used in the environmental
+  controller".
+- Gate first (before any edit): `minecraft:slowness` at this pin is
+  `fx(1, "slowness", 9154528, H)` (`crates/horizon-client-core/src/potions.rs:62`) with **no**
+  `instant` override — non-instant, unlike saturation — so no instant-effect question arose;
+  EN12-2 proves it persists in `effects=`.
+
+### What it does
+
+- **Runtime** (`src/runtime.rs`): `SLOWNESS_RF_PER_TICK = 0.012`, `SLOWNESS_AMPLIFIER = 3`, a
+  `"slowness"` row in `environmental_module` and `environmental_module_potion`. The existing
+  `environmental_effects`/`environmental_module_total`/`environmental_rf_needed` rules carry it
+  unchanged. Three tests assert the id/amplifier/cost, the 75/139/278 arithmetic and the
+  eleventh distinct id in slot order.
+- **Glue** (`src/lib.rs`): `ENV_SLOWNESS_MODULE`, `ENV_SLOWNESS_EFFECT_KEY` (a resolved
+  eleventh effect key), the item→`"slowness"` arm in `environmental_module_ids`, the
+  `minecraft:slowness` arm in `env_effect_key`, and `r.effect_key`/`r.item_key` in `register`.
+- **Content**: `tools/assemble_content.py` carries the jar's model, texture, syringe recipe
+  (inert data kind), advancement, item definition, `horizon/item` declaration
+  (`minecraft:stick`), creative-tab entry and two lang lines.
+
+### Manifest diff
+
+```
+version = "0.2.30"  ->  version = "0.2.31"
+description: ...the saturation module a tenth distinct `minecraft:saturation` at amplifier 0 for
+  0.001, and the slowness module an eleventh distinct `minecraft:slowness` at amplifier 3 for
+  0.012, so eleven ids/amplifiers are carried and seven fit in the artefact's slots at once.
+horizon = 11cd4438f756aa5ed1fb90802dfde0cf7a9e38be   (unchanged)
+```
+
+### Red → green (unit, verbatim)
+
+```
+test runtime::tests::the_slowness_module_names_minecraft_slowness_at_amplifier_three_and_its_own_cost ... FAILED
+  left: None   right: Some((3, 0.012))
+test runtime::tests::slowness_pays_its_own_truncated_cost_and_the_installable_seven_slot_rate ... FAILED
+  left: 0   right: 75
+test runtime::tests::slowness_is_an_eleventh_distinct_potion_in_slot_order ... FAILED
+  left: [("minecraft:regeneration", 2), …]   right: [("minecraft:slowness", 3), …]
+test result: FAILED. 0 passed; 3 failed; 222 filtered out        (slice31-red.log, exit 101)
+```
+
+Green: the same 3 pass after the 145→139 correction (`slice31-green.log`, exit 0); full suite
+**225 passed; 0 failed** (222 + 3 new).
+
+### Gate lines
+
+```
+$ cargo test --offline                                    225 passed; 0 failed          (build-slot rfu-31-test, exit 0)
+$ cargo clippy --all-targets --offline -- -D warnings     0 warnings (fmt --check clean) (build-slot rfu-31-clippy, exit 0)
+$ cargo horizon-mod build                                 Built ./target/horizon-mod/rftoolsutility.hmod (SDK 11cd443, twice, identical sha)
+$ cargo horizon-mod check rftoolsutility.hmod             rftoolsutility 0.2.31 (native-mod, format native-1/11cd4438f…/e59da909…, for 26.3)
+$ cargo horizon-mod fits … --build 11cd4438f…             11cd443  made for
+$ python3 ports/tools/verify-sdk-package.py rftoolsutility      1/1 package(s) verified
+```
+
+`HORIZON_SDK_BASE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite/ports/_shared/sdk/11cd443/channel`
+was exported for every `check`/`fits` call. Evidence logs:
+`../_shared/evidence/rftoolsutility/repin-11cd443/slice31-{red,green,sdk-test,clippy,build,build2,check-fits,fits,verify-sdk}.log`.
+Compile steps ran through `build-slot.sh` without `BUILD_LOCAL=1` (remote-forwarded); the
+package built on the remote runner lands in `target/horizon-mod/` and was copied to the port
+root (the delivered location) after the two-build identity check. The e2e legs ran in a local
+lease (`BUILD_LOCAL=1 build-slot.sh e2e`, launcher-built game), as in slice 30, because the leg
+names absolute `/home/adlf/…` paths and the launcher game lives on this box.
+
+### In game (evidence under `../_shared/evidence/rftoolsutility/repin-11cd443/`)
+
+`tools/e2e-environmental12.sh`, a focused, fail-capable leg cloned from environmental11 on the
+launcher-built game (`native-11cd443-7ac3b6c5aa3b`, "rftoolsutility 0.2.31"), one lease per leg,
+every log ends with its exit.
+
+| log | verdict |
+|---|---|
+| `e2e-0.2.31-default.log` | **PASS**, `EXIT:0` — EN12-0–EN12-4 |
+| `e2e-0.2.31-selftest.log` | **FAIL: SELFTEST environmental12: the powered slowness module read minecraft:slowness@3, expected the amplifier inverted**, `EXIT:1` |
+
+Parsed transcript (radius 20, y 100..104 → volume 6283); every claim is a nonce-pinned field:
+
+```
+EN12-0: energy=0/500000     active=false mode=all radius=20 miny=100 maxy=104 rf=0   modules=0 effect=none            effects=none nonce=1
+        a controller with no module leaves the player with no effect (the control)
+EN12-1: energy=81856/500000 active=true  mode=all radius=20 miny=100 maxy=104 rf=378 modules=7 effect=minecraft:regeneration amplifier=2
+        effects=minecraft:poison@1,minecraft:regeneration@2,minecraft:haste@0,minecraft:speed@0,minecraft:night_vision@0,minecraft:luck@0,minecraft:water_breathing@0 nonce=2
+        the poison baseline: seven modules, 189x2 FE/tick
+EN12-2: energy=82764/500000 active=true  mode=all radius=20 miny=100 maxy=104 rf=278 modules=7
+        effects=minecraft:slowness@3,minecraft:regeneration@2,minecraft:haste@0,minecraft:speed@0,minecraft:night_vision@0,minecraft:luck@0,minecraft:water_breathing@0 nonce=3
+        slowness replacing poison: the eleventh distinct id at amplifier 3, the rate 139x2
+        the buffer fell 19182 FE = 69 x 278 FE/tick (100 less per tick than the poison baseline) nonce=4
+EN12-3: energy=76564/500000 active=true  rf=378 modules=7 effects=...poison@1,... nonce=5
+        restored poison: slowness' own id is gone and the rate is back to 378 (differential)
+EN12-4: give rftoolsutility:not_a_module -> rc=1, "unknown item rftoolsutility:not_a_module"
+```
+
+`SELFTEST=1` inverts the amplifier assertion at EN12-2 and fails as designed, so EN12-2 can fail.
+No screenshot oracle exists for this leg (headless `--headless`, no rendered output to look at);
+the parsed `effects=` readout is the claim, and it is the game's own effect store.
+
+### Deviations and content adaptations
+
+- **No GUI, no renderer**, as in slices 20–30: the modules are given by the harness through
+  `/rftoolsutility buffer`, and `/rftoolsutility environmental <pos> <nonce>` is the readout.
+- **The slowness recipe is inert data**, its jar file being the `rftoolsutility:syringe` kind
+  like the other modules'; the syringe/template items are not ported.
+- **Availability flag baked functional**: `slownessAvailable` defaults false upstream (the
+  module "only works on mobs (see config)" per its warning lang line); the pin has no
+  mod-config surface, so the port applies slowness to players, exactly as poison and blindness
+  already do. A user notices: slowness slows players without a config change.
+- **No `PlayerBuff` half**: the artefact's `PotionEffectModule` for slowness carries
+  `BUFF_SLOWNESS`, and buff surfaces stay `blocked(no-player-buff-oracle)` at this pin.
+- **No new upstream defect is adopted.** The one correction this slice makes is to slice 30's
+  `## Next slice` arithmetic (139/278, not 145/290).
+
+### Coverage after slice 31
+
+| family | status |
+|---|---|
+| `rftoolsutility:environmental_controller` (block, item, recipe, advancement, loot, texture) | tested — EN12-0: placed/read back; EN12-4: unknown id refused |
+| `rftoolsutility:slowness_module` (**`minecraft:slowness`, amplifier 3, 0.012**) | tested — EN12-2: eleventh distinct id in `effects=`, seven-slot `rf=278`, a 69×278 FE drop, removed in EN12-3 |
+| `rftoolsutility:regeneration_module` / `regenerationplus_module` | tested — EN12-1–EN12-3: one id at amplifier 2 while both are present |
+| `rftoolsutility:haste_module`, `speed_module`, `nightvision_module`, `luck_module`, `waterbreathing_module`, `poison_module` | tested — EN12-1–EN12-3: their distinct ids at amplifiers 0/0/0/0/0/1 in the same readout |
+| `rftoolsutility:glowing_module`, `blindness_module`, `saturation_module` | tested — slices 28/29/30 EN9/EN10/EN11 legs (unchanged by this slice) |
+| the 500,000 FE buffer, 20,000/tick fill and volume-scaled FE/tick | tested — EN12-2: 69×278; EN12-1/EN12-3: 378 restored |
+| the 7-slot module inventory, seven modules at once and the power timeout | tested — `modules=0/7/7/7`, `rf=0/378/278/378` |
+| the 180-tick cadence, 540-tick duration and six modes | exercised by slice 20's leg + unit rules (unchanged) |
+| the player's own full effect list from stamped `LivingRef::effects` | tested — EN12-0 (`none`) through EN12-2 (seven ids with slowness), EN12-3 (six + poison); formatter unit test |
+| `weakness` module | `not ported` — the last distinct id from the same `create*Module()` list |
+| `BuffEModule`s (featherfalling, flight, noteleport, peaceful, …) | `blocked(no-player-buff-oracle)` — 0 buff surfaces at this pin |
+| the GUI, the syringe item and `EnvironmentalRenderer` | not ported (a menu / a missing item / a renderer) |
+| a `rftoolsbase:` recipe craft | `blocked(rftoolsbase:machine_frame)` — the parent port's items; the e2e gives the modules |
+
+Skills: superpowers/using-superpowers, writing-plans, test-driven-development, systematic-debugging, verification-before-completion; BeautifulRust/rust-best-practices (rust-review and rust-port did not apply: this is an additive clean-room module on an existing rule, neither an audit or a translation)
+
+### Artifact
+
+| File | Size | SHA-256 | Entries |
+|---|---:|---|---:|
+| `rftoolsutility.hmod` (port root) | 303,526 B | `5aee3cb3da27407da05f5dc7227600621175b9f088dfae6d0860ba3f29cabcfd` | 406 |
+
+Built twice with `rm -f Cargo.lock` before each (`cmp` identical — same sha256 both times), **no
+packed `Cargo.lock`**. `check` names `11cd4438f…`/`e59da909…`, `fits --build 11cd4438f…` →
+`11cd443 made for`, `verify-sdk-package.py rftoolsutility` → **1/1**.
+
+## Next slice
+
+The next environmental slice is **`weakness`**, the last of the artefact's remaining distinct ids
+(the coverage row above: "`weakness` module | `not ported`"). It is a harmful non-instant effect
+(`fx(17, "weakness", 4738376, H)`, `potions.rs:84`, no instant override), so no instant-effect
+question arises; gate it the same way anyway (`Registrar::effect_key` resolution + the jar's four
+content files: model, `weaknessmoduleitem.png`, syringe recipe, advancement) before writing the
+assertion. It fits the machines tier exactly as slowness/blindness did: one carried module item
+on the existing environmental tick, no new block/client surface.
+
+Numbers re-derived at this dispatch from `f799314` (recompute before trusting):
+`createWeaknessModule()` at amplifier **1** for **0.01** FE/tick/volume with an availability flag
+(`weaknessAvailable`, default false; `EnvironmentalConfiguration.java:118-123`,
+`EnvironmentalControllerItem.java:191-196`). If those confirm, `(int)(0.01 × 6283)` = **62**, and
+the seven-slot set with weakness replacing poison is `64 + 62 = 126`, `MODE_ALL` ×2 → **`rf=252`**.
+
+The concrete `ctl` check is `/rftoolsutility environmental <pos> <nonce>` reading
+`minecraft:weakness@1` first in `effects=` alongside the six carried ids, with the buffer falling
+by a positive multiple of 252 over the wait; the control is a controller with the module removed
+reading `effects=none`; `SELFTEST_AT=environmental13` inverts the amplifier and must end `EXIT:1`.
+The `BuffEModule` half stays `blocked(no-player-buff-oracle)`; re-check at every new pin.
+After weakness, no distinct-id `PotionEffectModule` remains: what is left in the environmental
+family is the `+` variants (second amplifiers of existing ids), the `BuffEModule`s (blocked),
+and the GUI/syringe/renderer surface.
