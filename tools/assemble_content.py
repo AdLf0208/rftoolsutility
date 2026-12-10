@@ -303,6 +303,17 @@ CARRIED_ASSETS = [
     "assets/rftoolsutility/textures/item/envmodules/speedmoduleitem.png",
     "data/rftoolsutility/advancement/recipes/misc/speed_module.json",
     "data/rftoolsutility/recipe/speed_module.json",
+    # Slice 35: the speed+ module. The artefact's createSpeedPlusModule() is
+    # PotionEffectModule.create("speed", 2, BUFF_SPEEDPLUS,
+    # SPEEDPLUS_RFPERTICK.get()) — the same minecraft:speed potion as plain speed at
+    # amplifier 2 and 0.003 FE/tick/volume, with no availability flag. Its jar files
+    # are carried exactly as saturation+'s are (its recipe is a plain crafting_shaped
+    # over the moduleplus template + rftoolsbase:infused_enderpearl + powered_rail +
+    # plain speed module, not the syringe kind).
+    "assets/rftoolsutility/models/item/speedplus_module.json",
+    "assets/rftoolsutility/textures/item/envmodules/speedplusmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/speedplus_module.json",
+    "data/rftoolsutility/recipe/speedplus_module.json",
     # Slice 24: the fifth environmental module. The artefact's
     # `createNightvisionModule()` is `PotionEffectModule.create("night_vision", 0,
     # BUFF_NIGHTVISION, NIGHTVISION_RFPERTICK.get())` — a distinct minecraft:night_vision
@@ -552,6 +563,7 @@ TAB = {
         f"{MOD}:haste_module",
         f"{MOD}:hasteplus_module",
         f"{MOD}:speed_module",
+        f"{MOD}:speedplus_module",
         f"{MOD}:nightvision_module",
         f"{MOD}:luck_module",
         f"{MOD}:waterbreathing_module",
@@ -896,6 +908,7 @@ LANG_KEYS = [
     "item.rftoolsutility.haste_module",
     "item.rftoolsutility.hasteplus_module",
     "item.rftoolsutility.speed_module",
+    "item.rftoolsutility.speedplus_module",
     "item.rftoolsutility.nightvision_module",
     "item.rftoolsutility.luck_module",
     "item.rftoolsutility.waterbreathing_module",
@@ -912,6 +925,7 @@ LANG_KEYS = [
     "message.rftoolsutility.haste_module.header",
     "message.rftoolsutility.hasteplus_module.header",
     "message.rftoolsutility.speed_module.header",
+    "message.rftoolsutility.speedplus_module.header",
     "message.rftoolsutility.nightvision_module.header",
     "message.rftoolsutility.luck_module.header",
     "message.rftoolsutility.waterbreathing_module.header",
@@ -1261,6 +1275,7 @@ def main() -> None:
         "haste_module",
         "hasteplus_module",
         "speed_module",
+        "speedplus_module",
         "nightvision_module",
         "luck_module",
         "waterbreathing_module",
@@ -1307,6 +1322,7 @@ def main() -> None:
         "haste_module",
         "hasteplus_module",
         "speed_module",
+        "speedplus_module",
         "nightvision_module",
         "luck_module",
         "waterbreathing_module",

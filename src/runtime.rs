@@ -1959,6 +1959,14 @@ pub const SPEED_RF_PER_TICK: f32 = 0.001;
 /// Slice 23: `EnvironmentalControllerItem.createSpeedModule()`'s
 /// `PotionEffectModule.create("speed", 0, …)` — amplifier 0 (speed I).
 pub const SPEED_AMPLIFIER: i32 = 0;
+/// Slice 35: `EnvironmentalConfiguration.SPEEDPLUS_RFPERTICK` (`speedPlusRFPerTick`
+/// default 0.003) — FE per tick per unit of volume for the speed+ module. The artefact
+/// passes no availability flag to `createSpeedPlusModule()`, so there is no config boolean to bake.
+pub const SPEEDPLUS_RF_PER_TICK: f32 = 0.003;
+/// Slice 35: `EnvironmentalControllerItem.createSpeedPlusModule()`'s
+/// `PotionEffectModule.create("speed", 2, …)` — amplifier 2 (speed III), the same
+/// `minecraft:speed` potion as plain speed, so strongest-wins collapses the pair to speed@2.
+pub const SPEEDPLUS_AMPLIFIER: i32 = 2;
 /// Slice 24: `EnvironmentalConfiguration.NIGHTVISION_RFPERTICK` (`nightvisionRFPerTick` default) —
 /// FE per tick per unit of volume for the night vision module.
 pub const NIGHTVISION_RF_PER_TICK: f32 = 0.001;
@@ -2050,6 +2058,7 @@ pub fn environmental_module(id: &str) -> Option<(i32, f32)> {
         "haste" => Some((HASTE_AMPLIFIER, HASTE_RF_PER_TICK)),
         "hasteplus" => Some((HASTEPLUS_AMPLIFIER, HASTEPLUS_RF_PER_TICK)),
         "speed" => Some((SPEED_AMPLIFIER, SPEED_RF_PER_TICK)),
+        "speedplus" => Some((SPEEDPLUS_AMPLIFIER, SPEEDPLUS_RF_PER_TICK)),
         "nightvision" => Some((NIGHTVISION_AMPLIFIER, NIGHTVISION_RF_PER_TICK)),
         "luck" => Some((LUCK_AMPLIFIER, LUCK_RF_PER_TICK)),
         "waterbreathing" => Some((WATERBREATHING_AMPLIFIER, WATERBREATHING_RF_PER_TICK)),
@@ -2099,7 +2108,7 @@ pub fn environmental_module_potion(id: &str) -> Option<&'static str> {
     match id {
         "regeneration" | "regenerationplus" => Some("minecraft:regeneration"),
         "haste" | "hasteplus" => Some("minecraft:haste"),
-        "speed" => Some("minecraft:speed"),
+        "speed" | "speedplus" => Some("minecraft:speed"),
         "nightvision" => Some("minecraft:night_vision"),
         "luck" => Some("minecraft:luck"),
         "waterbreathing" => Some("minecraft:water_breathing"),
@@ -5348,6 +5357,77 @@ mod tests {
         assert_eq!(
             environmental_effects(&["saturation"]),
             vec![("minecraft:saturation", 0)]
+        );
+    }
+
+    // Slice 35: `createSpeedPlusModule()` at f799314 is
+    //   PotionEffectModule.create("speed", 2, PlayerBuff.BUFF_SPEEDPLUS,
+    //                             SPEEDPLUS_RFPERTICK.get())
+    // with `speedPlusRFPerTick` default 0.003 (EnvironmentalConfiguration.java:99-101) and no
+    // availability flag (the four-argument create, so players are always allowed). It names the
+    // same `minecraft:speed` potion as plain speed at amplifier 2. At this pin speed is
+    // registered non-instant (`fx(0, "speed", 3402751, B)`, potions.rs:61), so strongest-wins
+    // collapses both modules to one speed@2 effect while both still pay their own truncated cost.
+    #[test]
+    fn the_speedplus_module_names_minecraft_speed_at_amplifier_two_and_its_own_cost() {
+        assert_eq!(environmental_module("speedplus"), Some((2, 0.003)));
+        assert_eq!(
+            environmental_module_potion("speedplus"),
+            Some("minecraft:speed")
+        );
+    }
+
+    #[test]
+    fn speedplus_pays_its_own_truncated_cost_and_the_installable_seven_slot_rate() {
+        let volume = environmental_volume(20, 100, 104);
+        assert_eq!(volume, 6283);
+        // (int)(0.003 x 6283) = 18; plain speed pays (int)(0.001 x 6283) = 6, and both pay.
+        assert_eq!(environmental_module_total(&["speedplus"], volume), 18);
+        assert_eq!(
+            environmental_module_total(&["speed", "speedplus"], volume),
+            24
+        );
+        // The installable seven-slot set with speedplus replacing poison and plain speed still
+        // installed beside it: 18 + 28 + 6 + 6 + 6 + 12 + 6 = 82, doubled = 164.
+        let seven_with_speedplus = [
+            "speedplus",
+            "regenerationplus",
+            "haste",
+            "speed",
+            "nightvision",
+            "luck",
+            "waterbreathing",
+        ];
+        assert_eq!(
+            environmental_module_total(&seven_with_speedplus, volume),
+            82
+        );
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&seven_with_speedplus, volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            164
+        );
+    }
+
+    #[test]
+    fn speedplus_wins_over_plain_speed_at_every_slot_order() {
+        // Strongest-wins: whichever of plain speed / speedplus sits first, the single collapsed
+        // minecraft:speed entry carries amplifier 2.
+        assert_eq!(
+            environmental_effects(&["speedplus", "speed", "haste"]),
+            vec![("minecraft:speed", 2), ("minecraft:haste", 0)]
+        );
+        assert_eq!(
+            environmental_effects(&["speed", "speedplus", "haste"]),
+            vec![("minecraft:speed", 2), ("minecraft:haste", 0)]
+        );
+        assert_eq!(
+            environmental_effects(&["speed"]),
+            vec![("minecraft:speed", 0)]
         );
     }
 

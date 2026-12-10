@@ -7261,3 +7261,259 @@ over 65 ticks; the control is `effects=none` with no module. Clone
 `tools/e2e-environmental15.sh` as environmental16 and invert the amplifier with
 `SELFTEST_AT=environmental16` to `EXIT:1`. The `BuffEModule` half stays
 `blocked(no-player-buff-oracle)`; re-check at every new pin.
+
+## Slice 35 — the speed+ module (0.2.35, 2026-12-10, SDK 11cd443)
+
+**Family restated in one sentence:** carry the artefact's `createSpeedPlusModule()`
+(`PotionEffectModule.create("speed", 2, BUFF_SPEEDPLUS, SPEEDPLUS_RFPERTICK.get())`,
+`speedPlusRFPerTick` default **0.003**, no availability flag) as a sixteenth module item whose
+`minecraft:speed` effect at amplifier 2 the environmental controller applies at
+`(int)(0.003 × volume)` FE/tick per module; with plain speed co-installed the pair collapses
+strongest-wins to one `minecraft:speed@2` while both modules still pay, giving the seven-slot
+set with speed+ replacing poison and plain speed beside it `18+28+6+6+6+12+6 = 82`,
+`MODE_ALL` ×2 = **`rf=164`** (poison baseline 378). Sixteen module items over twelve distinct
+potion ids (regeneration/regeneration+, haste/haste+, saturation/saturation+ and
+speed/speed+ each share one id). **All `+` second-amplifier potion variants are now closed:**
+regeneration+ (slice 21), haste+ (slice 33), saturation+ (slice 34) and speed+ (this slice).
+
+Class **content**, tier **machines** — one carried module item and its id/amplifier/cost on the
+seven-slot rule/tick slices 20–34 already proved; no new block entity, container, energy domain,
+tick, GUI or renderer, and no new effect key (it shares plain speed's `minecraft:speed` slot).
+MIT, ours on `main` → **Update 0.2.35**. Pin `11cd4438f…` / `e59da909…`.
+
+### The artefact's exact numbers (re-derived at dispatch, not trusted from the brief)
+
+| Number | Value | Source |
+|---|---|---|
+| potion | `minecraft:speed` (same id as plain speed; sixteenth module item) | `createSpeedPlusModule()`, `EnvironmentalControllerItem.java:179-183` at `f799314` |
+| amplifier | 2 (speed III; plain speed is 0 at `:173-177`) | the same call |
+| cost | 0.003 FE/tick/volume | `SPEEDPLUS_RFPERTICK`, `speedPlusRFPerTick` (`EnvironmentalConfiguration.java:99-101`) |
+| availability | none — the four-argument `create(...)` with no supplier; `PotionEffectModule.allowedForPlayers()` defaults true | `PotionEffectModule.create(String,int,PlayerBuff,double)`; no config boolean to bake |
+| per-module truncation | `(int)(rf × 6283)` each, then summed | `EnvironmentalControllerTileEntity.java:376` |
+| mode multiplier | 2.0 in `MODE_ALL`/hostile/passive/mobs | `getPowerMultiplier()` |
+| cadence / duration | 180 / 540 ticks | `PotionEffectModule.MAXTICKS` |
+| module slots | **7** | `ENV_MODULES = 7` (`EnvironmentalControllerTileEntity.java:68`) |
+
+Volume `(int)(20² × π × 5)` = **6283**. Speed+'s own truncation `(int)(0.003 × 6283)` = **18**.
+Seven-slot set with speed+ replacing poison and plain speed still installed beside it:
+`18+28+6+6+6+12+6 = 82`, `MODE_ALL` ×2 → **164** (the poison baseline stays **378**). Both speed
+modules pay (`6+18 = 24` together) even though the effect collapses to the stronger amplifier.
+Registration order re-derived (`EnvironmentalModule.java:78` registers `SPEEDPLUS_MODULE`, after
+`SPEED_MODULE` at `:77` and `SATURATIONPLUS_MODULE` at `:75`).
+
+- The jar carries all four content files: `assets/rftoolsutility/models/item/speedplus_module.json`,
+  `.../textures/item/envmodules/speedplusmoduleitem.png`,
+  `data/rftoolsutility/advancement/recipes/misc/speedplus_module.json`,
+  `data/rftoolsutility/recipe/speedplus_module.json` (`unzip -l … | grep -i speedplus`); the lang
+  lines name it "Speed+ Module" / "This module gives speed III bonus when used in the
+  environmental controller". Its recipe is a plain `minecraft:crafting_shaped`
+  (`EnvironmentalModule.java:506-514`: `fXf`/`EPE`/`fEf` with `f` = `minecraft:powered_rail`,
+  `E` = `rftoolsbase:infused_enderpearl`, `P` = `moduleplus_template`, `X` = plain
+  `speed_module`) — the haste+/saturation+ *shape*, but with speed+'s own ingredients
+  (infused_enderpearl and powered rail, not saturation+'s infused_diamond and rotten flesh).
+- Gate first (before any edit): the pin registration re-checked. `minecraft:speed` is registered
+  **`fx(0, "speed", 3402751, B)`** (`crates/horizon-client-core/src/potions.rs:61` in
+  `ports/_shared/pins/horizon-11cd443`), and `fx()` sets `instant: false` (`potions.rs:46-58`),
+  so unlike saturation there is no instant-effect question: the stored instance persists in
+  `effects=` at the module's duration, exactly like plain speed@0 did since slice 23. EN16-2
+  below proves the same at amplifier 2. Strongest-wins is the port's existing
+  `environmental_effects` rule (vanilla `addEffect` keeps the stronger amplifier), already
+  proved for regeneration/regeneration+ (slice 21), haste/haste+ (slice 33) and
+  saturation/saturation+ (slice 34); no new effect key is needed (plain speed's
+  `minecraft:speed` slot serves both).
+
+### What it does
+
+- **Runtime** (`src/runtime.rs`): `SPEEDPLUS_RF_PER_TICK = 0.003`, `SPEEDPLUS_AMPLIFIER = 2`, a
+  `"speedplus"` row in `environmental_module`, `"speed" | "speedplus"` in
+  `environmental_module_potion`. The existing `environmental_effects`/`environmental_module_total`/
+  `environmental_rf_needed` rules carry it unchanged. Three tests assert the id/amplifier/cost,
+  the 18/24/82/164 arithmetic and strongest-wins at both slot orders.
+- **Glue** (`src/lib.rs`): `ENV_SPEEDPLUS_MODULE`, the item→`"speedplus"` arm in
+  `environmental_module_ids`, and `r.item_key(ENV_SPEEDPLUS_MODULE)` in `register`. No new
+  effect key: `env_effect_key("minecraft:speed")` already resolves plain speed's slot, and the
+  collapsed pair applies through it at amplifier 2.
+- **Content**: `tools/assemble_content.py` carries the jar's model, texture, `crafting_shaped`
+  recipe (over `rftoolsutility:moduleplus_template` + `rftoolsbase:infused_enderpearl` +
+  `minecraft:powered_rail` + plain speed module, inert data), advancement, item definition,
+  `horizon/item` declaration (`minecraft:stick`), creative-tab entry and two lang lines.
+- **Leg**: `tools/e2e-environmental16.sh`, environmental15 cloned and rewired to speed+
+  (speed+ in slot 0 with plain speed still in slot 3, `rf=164`, `SELFTEST_AT=environmental16`).
+
+### Manifest diff
+
+```
+version = "0.2.34"  ->  version = "0.2.35"
+description: ...the saturationplus module carries the same `minecraft:saturation` at amplifier 2 (the
+  stronger amplifier wins over plain saturation) for 0.003, and the speedplus module carries the same
+  `minecraft:speed` at amplifier 2 (the stronger amplifier wins over plain speed) for 0.003, so twelve
+  distinct ids over sixteen module items are carried ...
+horizon = 11cd4438f756aa5ed1fb90802dfde0cf7a9e38be   (unchanged)
+```
+
+### Red → green (unit, verbatim)
+
+```
+test runtime::tests::the_speedplus_module_names_minecraft_speed_at_amplifier_two_and_its_own_cost ... FAILED
+  left: None   right: Some((2, 0.003))
+test runtime::tests::speedplus_pays_its_own_truncated_cost_and_the_installable_seven_slot_rate ... FAILED
+  left: 0   right: 18
+test runtime::tests::speedplus_wins_over_plain_speed_at_every_slot_order ... FAILED
+  left: [("minecraft:speed", 0), ("minecraft:haste", 0)]   right: [("minecraft:speed", 2), ("minecraft:haste", 0)]
+test result: FAILED. 0 passed; 3 failed; 234 filtered out        (slice35-red.log, exit 101)
+```
+
+Green: the same 3 pass (`slice35-green.log`, exit 0); full suite **237 passed; 0 failed**
+(234 + 3 new).
+
+### Gate lines
+
+```
+$ cargo test --offline                                    237 passed; 0 failed          (build-slot rfu-35-test, exit 0)
+$ cargo clippy --all-targets --offline -- -D warnings     0 warnings (fmt --check clean) (build-slot rfu-35-clippy, exit 0)
+$ cargo horizon-mod build                                 Built ./target/horizon-mod/rftoolsutility.hmod (SDK 11cd443, twice, identical sha)
+$ cargo horizon-mod check rftoolsutility.hmod             rftoolsutility 0.2.35 (native-mod, format native-1/11cd4438f…/e59da909…, for 26.3)
+$ cargo horizon-mod fits … --build 11cd4438f…             11cd443  made for
+$ python3 ports/tools/verify-sdk-package.py rftoolsutility      1/1 package(s) verified
+```
+
+`HORIZON_SDK_BASE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite/ports/_shared/sdk/11cd443/channel`
+was exported for every `check`/`fits` call. Evidence logs:
+`../_shared/evidence/rftoolsutility/repin-11cd443/slice35-{red,green,sdk-test,clippy,build,build2,check-fits,verify-sdk}.log`.
+Compile steps ran through `build-slot.sh` without `BUILD_LOCAL=1` (remote-forwarded); the
+package built on the remote runner lands in `target/horizon-mod/` and was copied to the port
+root (the delivered location) after the two-build identity check. The `check`/`fits` step ran
+in a local lease (`BUILD_LOCAL=1`), as in slices 30–34. The e2e legs ran in a local lease
+(`BUILD_LOCAL=1 build-slot.sh e2e`, launcher-built game), because the leg names absolute
+`/home/adlf/…` paths and the launcher game lives on this box. The root
+`../_shared/evidence/rftoolsutility/sdk-test.log` that `verify-sdk-package.py` reads first was
+refreshed from this slice's full-suite log, so the gate's `tests` line now reads the current 237.
+
+Evidence note: the canonical slice-31 selftest log (`e2e-0.2.31-selftest.log`) was intact at
+dispatch (17,152 B) and was found 0 bytes again after this slice's remote pulls — the same
+recurrence slices 32–34 recorded. It was restored verbatim from the build-slot e2e-guard copy
+of the same leg (`ports/_shared/evidence/e2e-guard/rftoolsutility-20261210-201038-552867.log`,
+identical sha256 `93f05120…`) — recovery of a measured stream, not a re-run and not invented
+content. Slice 31's in-game claims are unchanged by this.
+
+### In game (evidence under `../_shared/evidence/rftoolsutility/repin-11cd443/`)
+
+`tools/e2e-environmental16.sh`, a focused, fail-capable leg cloned from environmental15 on the
+launcher-built game (`native-11cd443-48a5a1c982ac`, "rftoolsutility 0.2.35"), one lease per leg,
+every log ends with its exit.
+
+| log | verdict |
+|---|---|
+| `e2e-0.2.35-default.log` | **PASS**, `EXIT:0` — EN16-0–EN16-4 |
+| `e2e-0.2.35-selftest.log` | **FAIL: SELFTEST environmental16: the powered speedplus module read minecraft:speed@2, expected the amplifier inverted**, `EXIT:1` |
+
+Parsed transcript (radius 20, y 100..104 → volume 6283); every claim is a nonce-pinned field:
+
+```
+EN16-0: energy=0/500000     active=false mode=all radius=20 miny=100 maxy=104 rf=0   modules=0 effect=none            effects=none nonce=1
+        a controller with no module leaves the player with no effect (the control)
+EN16-1: energy=82990/500000 active=true  mode=all radius=20 miny=100 maxy=104 rf=378 modules=7 effect=minecraft:regeneration amplifier=2
+        effects=minecraft:poison@1,minecraft:regeneration@2,minecraft:haste@0,minecraft:speed@0,minecraft:night_vision@0,minecraft:luck@0,minecraft:water_breathing@0 nonce=2
+        the poison baseline: seven modules, 189x2 FE/tick
+EN16-2: energy=89668/500000 active=true  mode=all radius=20 miny=100 maxy=104 rf=164 modules=7
+        effects=minecraft:speed@2,minecraft:regeneration@2,minecraft:haste@0,minecraft:night_vision@0,minecraft:luck@0,minecraft:water_breathing@0 nonce=3
+        speed+ in slot 0 with plain speed still in slot 3: one collapsed speed@2
+        (strongest-wins over co-installed plain speed@0), the rate 82x2
+        the buffer fell 10660 FE = 65 x 164 FE/tick over 65 ticks (214 less per tick than the poison baseline) nonce=4
+EN16-3: energy=76564/500000 active=true  rf=378 modules=7 effects=...poison@1,...speed@0,... nonce=5
+        restored poison: speed+ removed, plain speed@0 back, the rate back to 378 (differential)
+EN16-4: give rftoolsutility:not_a_module -> rc=1, "unknown item rftoolsutility:not_a_module"
+```
+
+`SELFTEST=1` inverts the amplifier assertion at EN16-2 and fails as designed, so EN16-2 can fail.
+No screenshot oracle exists for this leg (headless `--headless`, no rendered output to look at);
+the parsed `effects=` readout is the claim, and it is the game's own effect store.
+
+### Deviations and content adaptations
+
+- **No GUI, no renderer**, as in slices 20–34: the modules are given by the harness through
+  `/rftoolsutility buffer`, and `/rftoolsutility environmental <pos> <nonce>` is the readout.
+- **The speed+ recipe is inert data**, its jar file being a plain `minecraft:crafting_shaped`
+  over `moduleplus_template`/`rftoolsbase:infused_enderpearl`/`minecraft:powered_rail`/plain
+  speed module; the template/parent items are not ported, so the recipe loads but is
+  uncraftable here — the e2e gives the module.
+- **No availability flag to bake**: unlike poison/blindness/slowness/weakness, the four-argument
+  `create(...)` for speed+ carries no supplier and `allowedForPlayers()` defaults true upstream,
+  so players are affected exactly as upstream intends with no config surface needed.
+- **No `PlayerBuff` half**: the artefact's `PotionEffectModule` for speed+ carries
+  `BUFF_SPEEDPLUS`, and buff properties stay `blocked(no-player-buff-oracle)` at this pin.
+- **No new upstream defect is adopted.** Sixteen module items now carry twelve distinct potion
+  ids (regeneration/regeneration+, haste/haste+, saturation/saturation+ and speed/speed+ share
+  theirs). The `+` second-amplifier potion family is closed; the remaining environmental
+  families are the `BuffEModule`s, the GUI/syringe/renderer, and the `rftoolsbase:` parent
+  items, all recorded below.
+
+### Coverage after slice 35
+
+| family | status |
+|---|---|
+| `rftoolsutility:environmental_controller` (block, item, recipe, advancement, loot, texture) | tested — EN16-0: placed/read back; EN16-4: unknown id refused |
+| `rftoolsutility:speedplus_module` (**`minecraft:speed`, amplifier 2, 0.003**) | tested — EN16-2: one collapsed `speed@2` with plain speed co-installed, seven-slot `rf=164`, a 65×164 FE drop over 65 ticks, removed in EN16-3 |
+| `rftoolsutility:speed_module` (`minecraft:speed`, 0, 0.001) | tested — EN16-2 (co-installed) and EN16-3 (`speed@0` restored after speed+ removal); slice 23 leg |
+| `rftoolsutility:saturationplus_module` (`minecraft:saturation`, 2, 0.003) | tested — slice 34 EN15 leg (unchanged by this slice) |
+| `rftoolsutility:hasteplus_module` (`minecraft:haste`, 2, 0.003) | tested — slice 33 EN14 leg (unchanged by this slice) |
+| `rftoolsutility:weakness_module` (`minecraft:weakness`, 1, 0.01) | tested — slice 32 EN13 leg (unchanged by this slice) |
+| `rftoolsutility:regeneration_module` / `regenerationplus_module` | tested — EN16-1–EN16-3: one id at amplifier 2 while both are present |
+| `rftoolsutility:haste_module`, `nightvision_module`, `luck_module`, `waterbreathing_module`, `poison_module` | tested — EN16-1–EN16-3: their distinct ids at amplifiers 0/0/0/0/1 in the same readout |
+| `rftoolsutility:glowing_module`, `blindness_module`, `slowness_module` | tested — slices 28/29/31 EN9/EN10/EN12 legs (unchanged by this slice) |
+| the 500,000 FE buffer, 20,000/tick fill and volume-scaled FE/tick | tested — EN16-2: 65×164; EN16-1/EN16-3: 378 restored |
+| the 7-slot module inventory, seven modules at once and the power timeout | tested — `modules=0/7/7/7`, `rf=0/378/164/378` |
+| the 180-tick cadence, 540-tick duration and six modes | exercised by slice 20's leg + unit rules (unchanged) |
+| the player's own full effect list from stamped `LivingRef::effects` | tested — EN16-0 (`none`) through EN16-2 (six ids, speed collapsed to @2), EN16-3 (seven ids, speed@0); formatter unit test |
+| distinct-id `PotionEffectModule`s | **closed** — all twelve distinct ids carried (16 module items); none remains |
+| `+` second-amplifier potion variants (`regenerationplus_module`, `hasteplus_module`, `saturationplus_module`, `speedplus_module`) | **closed** — all four tested strongest-wins (slices 21/33/34/35 EN15/EN14 legs and EN16-2) |
+| `BuffEModule`s (`featherfalling_module`, `featherfallingplus_module`, `flight_module`, `noteleport_module`, `peaceful_module`) | `blocked(no-player-buff-oracle)` — 0 buff surfaces at this pin; the next gate-first re-check (see below) |
+| the GUI, the syringe item and `EnvironmentalRenderer` | not ported (a menu / a missing item / a renderer) |
+| a `rftoolsbase:` recipe craft | `blocked(rftoolsbase:machine_frame)` — the parent port's items; the e2e gives the modules |
+
+Skills: superpowers/using-superpowers, writing-plans, test-driven-development, systematic-debugging, verification-before-completion; BeautifulRust/rust-best-practices (rust-review and rust-port did not apply: this is an additive clean-room module on an existing rule, neither an audit or a translation)
+
+### Artifact
+
+| File | Size | SHA-256 | Entries |
+|---|---:|---|---:|
+| `rftoolsutility.hmod` (port root) | 314,545 B | `aea4a2661fa0bc5e21b941b14b83218ee7976c2c9ef6e0225495692539110a06` | 430 |
+
+Built twice with `rm -f Cargo.lock` before each (`cmp` identical — same sha256 both times), **no
+packed `Cargo.lock`**. `check` names `11cd4438f…`/`e59da909…`, `fits --build 11cd4438f…` →
+`11cd443 made for`, `verify-sdk-package.py rftoolsutility` → **1/1**.
+
+## Next slice
+
+The next environmental family is the **`BuffEModule`s** — the five remaining module items in jar
+registration order that are not potion effects (`featherfalling_module`
+`EnvironmentalModule.java:61`, `featherfallingplus_module` `:62`, `flight_module` `:65`,
+`noteleport_module` `:69`, `peaceful_module` `:70`; coverage row above:
+"`BuffEModule`s … | `blocked(no-player-buff-oracle)`"). They are player-buff properties, not
+mob effects: `BuffEModule.create(buff, rfPerTick)` adds the buff to players only
+(`BuffEModule.java`, `apply()` returns false for other entities), so the `effects=` readout
+cannot prove them. It shares the environmental controller's seven slots, volume-truncated
+per-module FE/tick and 180-tick cadence, so it fits the machines tier exactly as the potion
+modules did once a surface exists.
+
+Gate first at dispatch (recompute, do not trust): grep the pin's `api-source/` and hook catalog
+for a player-buff/fall-damage/flight surface (fall-damage veto, ability flags, teleport veto,
+spawn veto) — if none exists the slice stops as a measured
+`blocked(no-player-buff-oracle)` naming the gap, which is a complete result, not a failure.
+The first candidate if a surface exists is **`featherfalling_module`**:
+`BuffEModule.create(PlayerBuff.BUFF_FEATHERFALLING, FEATHERFALLING_RFPERTICK.get())`
+(`EnvironmentalControllerItem.java:73-78` at `f799314`) with `featherfallingRFPerTick` default
+**0.001** (`EnvironmentalConfiguration.java:60-62`, no availability flag on this call); the jar
+carries its content files (`featherfalling_module` model/texture/recipe/advancement). Recompute
+its truncated cost and seven-slot rate from `EnvironmentalControllerTileEntity.java:376` at
+dispatch (provisional: `(int)(0.001 × 6283)` = 6, and with featherfalling replacing poison in
+the usual set `6+28+6+6+6+12+6 = 70`, `MODE_ALL` ×2 → `rf=140`).
+
+The concrete `ctl` check (only if the gate finds a surface) is a fall inside the controller's
+area: drop the player from a height that damages the differential control outside the area,
+and assert the parsed health/state readout shows no fall damage with featherfalling installed
+and the buffer falling by a positive multiple of the recomputed seven-slot rate over 65 ticks;
+clone `tools/e2e-environmental16.sh` as the next leg with `SELFTEST_AT` inverting the
+no-damage assertion to `EXIT:1`. If the gate finds no surface, the following families in the
+coverage table are the GUI/syringe/renderer (`not ported`) and the `rftoolsbase:` parent items
+(`blocked(rftoolsbase:machine_frame)`); re-check the buff gate at every new pin.

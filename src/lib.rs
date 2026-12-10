@@ -513,6 +513,12 @@ const ENV_HASTEPLUS_MODULE: &str = "rftoolsutility:hasteplus_module";
 /// Slice 23: `EnvironmentalControllerItem.createSpeedModule()` — the distinct
 /// `minecraft:speed` potion at amplifier 0 and 0.001 FE/tick/volume.
 const ENV_SPEED_MODULE: &str = "rftoolsutility:speed_module";
+/// Slice 35: `EnvironmentalControllerItem.createSpeedPlusModule()` — the same
+/// `minecraft:speed` potion as plain speed at amplifier 2 and 0.003 FE/tick/volume. The
+/// artefact passes no availability flag. No new effect key: it shares plain speed's
+/// `minecraft:speed` slot (non-instant at this pin, `fx(0, "speed", 3402751, B)`), and
+/// `environmental_effects` collapses the pair strongest-wins.
+const ENV_SPEEDPLUS_MODULE: &str = "rftoolsutility:speedplus_module";
 /// Slice 24: `EnvironmentalControllerItem.createNightvisionModule()` — the distinct
 /// `minecraft:night_vision` potion at amplifier 0 and 0.001 FE/tick/volume.
 const ENV_NIGHTVISION_MODULE: &str = "rftoolsutility:nightvision_module";
@@ -4018,6 +4024,8 @@ fn environmental_module_ids(host: &dyn Host, slots: &[Option<ItemStack>]) -> Vec
                 Some("hasteplus")
             } else if id == ENV_SPEED_MODULE {
                 Some("speed")
+            } else if id == ENV_SPEEDPLUS_MODULE {
+                Some("speedplus")
             } else if id == ENV_NIGHTVISION_MODULE {
                 Some("nightvision")
             } else if id == ENV_LUCK_MODULE {
@@ -4672,6 +4680,9 @@ impl Hooks for Mod {
         // Slice 23: the distinct speed potion needs its own resolved registry slot too.
         let _ = ENV_SPEED_EFFECT_KEY.set(r.effect_key("minecraft:speed"));
         r.item_key(ENV_SPEED_MODULE);
+        // Slice 35: speed+ declares the same `minecraft:speed` potion at amplifier 2; no new
+        // effect key is needed (plain speed's slot above serves both).
+        r.item_key(ENV_SPEEDPLUS_MODULE);
         // Slice 24: the distinct night vision potion needs its own resolved registry slot too.
         let _ = ENV_NIGHTVISION_EFFECT_KEY.set(r.effect_key("minecraft:night_vision"));
         r.item_key(ENV_NIGHTVISION_MODULE);
