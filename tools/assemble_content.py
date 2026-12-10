@@ -364,6 +364,15 @@ CARRIED_ASSETS = [
     "assets/rftoolsutility/textures/item/envmodules/slownessmoduleitem.png",
     "data/rftoolsutility/advancement/recipes/misc/slowness_module.json",
     "data/rftoolsutility/recipe/slowness_module.json",
+    # Slice 32: the thirteenth environmental module. The artefact's createWeaknessModule() is
+    # PotionEffectModule.create("weakness", 1, BUFF_WEAKNESS, WEAKNESS_RFPERTICK.get(),
+    # () -> weaknessAvailable.get()) — a distinct minecraft:weakness potion at amplifier 1
+    # and 0.01 FE/tick/volume with an availability flag. Its jar files are carried exactly
+    # as the other modules' are (the syringe recipe is an inert data kind).
+    "assets/rftoolsutility/models/item/weakness_module.json",
+    "assets/rftoolsutility/textures/item/envmodules/weaknessmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/weakness_module.json",
+    "data/rftoolsutility/recipe/weakness_module.json",
 ]
 # Slice 8: the jar's `living/*` item tags, byte for byte. A spawner recipe's empty `object` is
 # upstream's "living?" form, and these tags are the yield a living item carries
@@ -531,6 +540,7 @@ TAB = {
         f"{MOD}:blindness_module",
         f"{MOD}:saturation_module",
         f"{MOD}:slowness_module",
+        f"{MOD}:weakness_module",
     ],
 }
 
@@ -872,6 +882,7 @@ LANG_KEYS = [
     "item.rftoolsutility.blindness_module",
     "item.rftoolsutility.saturation_module",
     "item.rftoolsutility.slowness_module",
+    "item.rftoolsutility.weakness_module",
     "message.rftoolsutility.environmental_controller.header",
     "message.rftoolsutility.regeneration_module.header",
     "message.rftoolsutility.regenerationplus_module.header",
@@ -885,6 +896,7 @@ LANG_KEYS = [
     "message.rftoolsutility.blindness_module.header",
     "message.rftoolsutility.saturation_module.header",
     "message.rftoolsutility.slowness_module.header",
+    "message.rftoolsutility.weakness_module.header",
     "message.rftoolsutility.shiftmessage",
     "message.rftoolsutility.tank.header",
     "message.rftoolsutility.tank.contents",
@@ -1231,6 +1243,7 @@ def main() -> None:
         "blindness_module",
         "saturation_module",
         "slowness_module",
+        "weakness_module",
     ):
         dump(
             assets / "items" / f"{name}.json",
@@ -1274,6 +1287,7 @@ def main() -> None:
         "blindness_module",
         "saturation_module",
         "slowness_module",
+        "weakness_module",
     ):
         dump(data_dir / "horizon" / "item" / f"{name}.json", {"template": "minecraft:stick"})
     dump(data_dir / "horizon" / "creative_tab" / f"{MOD}.json", TAB)

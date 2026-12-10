@@ -2010,6 +2010,15 @@ pub const SLOWNESS_RF_PER_TICK: f32 = 0.012;
 /// Slice 31: `EnvironmentalControllerItem.createSlownessModule()`'s
 /// `PotionEffectModule.create("slowness", 3, …)` — amplifier 3 (slowness IV).
 pub const SLOWNESS_AMPLIFIER: i32 = 3;
+/// Slice 32: `EnvironmentalConfiguration.WEAKNESS_RFPERTICK` (`weaknessRFPerTick`, default
+/// 0.01) — FE per tick per unit of volume for the weakness module. The artefact passes an
+/// availability flag (`weaknessAvailable`, default false) to `createWeaknessModule()`; the
+/// pin has no mod-config surface, so the port bakes the module's functional state (weakness
+/// applies to players), exactly as it did for poison, blindness and slowness.
+pub const WEAKNESS_RF_PER_TICK: f32 = 0.01;
+/// Slice 32: `EnvironmentalControllerItem.createWeaknessModule()`'s
+/// `PotionEffectModule.create("weakness", 1, …)` — amplifier 1 (weakness II).
+pub const WEAKNESS_AMPLIFIER: i32 = 1;
 
 /// The artefact's carried module table: `(amplifier, FE/tick/volume)` per module id, read from
 /// `EnvironmentalControllerItem.create*Module()` and `EnvironmentalConfiguration`. Regeneration
@@ -2030,6 +2039,7 @@ pub fn environmental_module(id: &str) -> Option<(i32, f32)> {
         "blindness" => Some((BLINDNESS_AMPLIFIER, BLINDNESS_RF_PER_TICK)),
         "saturation" => Some((SATURATION_AMPLIFIER, SATURATION_RF_PER_TICK)),
         "slowness" => Some((SLOWNESS_AMPLIFIER, SLOWNESS_RF_PER_TICK)),
+        "weakness" => Some((WEAKNESS_AMPLIFIER, WEAKNESS_RF_PER_TICK)),
         _ => None,
     }
 }
@@ -2078,6 +2088,7 @@ pub fn environmental_module_potion(id: &str) -> Option<&'static str> {
         "blindness" => Some("minecraft:blindness"),
         "saturation" => Some("minecraft:saturation"),
         "slowness" => Some("minecraft:slowness"),
+        "weakness" => Some("minecraft:weakness"),
         _ => None,
     }
 }
@@ -5090,6 +5101,81 @@ mod tests {
             ]),
             vec![
                 ("minecraft:slowness", 3),
+                ("minecraft:regeneration", 2),
+                ("minecraft:haste", 0),
+                ("minecraft:speed", 0),
+                ("minecraft:night_vision", 0),
+                ("minecraft:luck", 0),
+                ("minecraft:water_breathing", 0),
+                ("minecraft:poison", 1),
+            ]
+        );
+    }
+
+    // Slice 32: `createWeaknessModule()` at f799314 is
+    //   PotionEffectModule.create("weakness", 1, PlayerBuff.BUFF_WEAKNESS,
+    //                             WEAKNESS_RFPERTICK.get(), () -> weaknessAvailable.get())
+    // with `weaknessRFPerTick` default 0.01 (EnvironmentalConfiguration.java:118-123) and an
+    // availability flag (default false); the pin has no mod-config surface, so the port bakes
+    // the functional state (weakness applies to players), exactly as for poison/blindness.
+    // `minecraft:weakness` is fx(17, "weakness", 4738376, H) at this pin (potions.rs:84):
+    // registered, distinct, and non-instant, so it persists in the player's `effects=`.
+    #[test]
+    fn the_weakness_module_names_minecraft_weakness_at_amplifier_one_and_its_own_cost() {
+        assert_eq!(environmental_module("weakness"), Some((1, 0.01)));
+        assert_eq!(
+            environmental_module_potion("weakness"),
+            Some("minecraft:weakness")
+        );
+    }
+
+    #[test]
+    fn weakness_pays_its_own_truncated_cost_and_the_installable_seven_slot_rate() {
+        let volume = environmental_volume(20, 100, 104);
+        assert_eq!(volume, 6283);
+        // (int)(0.01 x 6283) = 62; this is the module's own truncated contribution.
+        assert_eq!(environmental_module_total(&["weakness"], volume), 62);
+        // The installable seven-slot set with weakness replacing poison:
+        // 28 + 6 + 6 + 6 + 12 + 6 + 62 = 126, doubled = 252.
+        let seven_with_weakness = [
+            "regenerationplus",
+            "haste",
+            "speed",
+            "nightvision",
+            "luck",
+            "waterbreathing",
+            "weakness",
+        ];
+        assert_eq!(
+            environmental_module_total(&seven_with_weakness, volume),
+            126
+        );
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&seven_with_weakness, volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            252
+        );
+    }
+
+    #[test]
+    fn weakness_is_a_twelfth_distinct_potion_in_slot_order() {
+        assert_eq!(
+            environmental_effects(&[
+                "weakness",
+                "regenerationplus",
+                "haste",
+                "speed",
+                "nightvision",
+                "luck",
+                "waterbreathing",
+                "poison",
+            ]),
+            vec![
+                ("minecraft:weakness", 1),
                 ("minecraft:regeneration", 2),
                 ("minecraft:haste", 0),
                 ("minecraft:speed", 0),

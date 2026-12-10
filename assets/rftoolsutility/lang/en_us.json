@@ -32,6 +32,7 @@
   "item.rftoolsutility.slowness_module": "Slowness Module",
   "item.rftoolsutility.speed_module": "Speed Module",
   "item.rftoolsutility.waterbreathing_module": "Waterbreathing Module",
+  "item.rftoolsutility.weakness_module": "Weakness Module",
   "itemGroup.rftoolsutility": "RFTools Utility",
   "message.rftoolsutility.analog.header": "The Analog can do simple 'calculations' on an input redstone signal based on two side inputs",
   "message.rftoolsutility.blindness_module.header": "This module gives blindness when used in the environmental controller",
@@ -69,5 +70,6 @@
   "message.rftoolsutility.tank.header": "A tank for fluids with support for filtering",
   "message.rftoolsutility.timer.header": "The Timer block can send out timed redstone pulses",
   "message.rftoolsutility.waterbreathing_module.header": "This module gives water breathing bonus when used in the environmental controller",
+  "message.rftoolsutility.weakness_module.header": "This module gives weakness when used in the environmental controller",
   "message.rftoolsutility.wire.header": "The Wire block is a very simple lag-free redstone wire. Can only do straight lines"
 }

@@ -543,6 +543,13 @@ const ENV_SATURATION_MODULE: &str = "rftoolsutility:saturation_module";
 /// At this pin slowness is registered `fx(1, "slowness", 9154528, H)` — non-instant, so it
 /// persists in `effects=` at the module's duration.
 const ENV_SLOWNESS_MODULE: &str = "rftoolsutility:slowness_module";
+/// Slice 32: `EnvironmentalControllerItem.createWeaknessModule()` — the distinct
+/// `minecraft:weakness` potion at amplifier 1 and 0.01 FE/tick/volume. The artefact passes an
+/// availability flag (`weaknessAvailable`, default false); the pin has no mod-config surface,
+/// so the functional state is baked (weakness applies to players), as for poison/blindness/
+/// slowness. At this pin weakness is registered `fx(17, "weakness", 4738376, H)` — non-instant,
+/// so it persists in `effects=` at the module's duration.
+const ENV_WEAKNESS_MODULE: &str = "rftoolsutility:weakness_module";
 /// The saved `EnvironmentalData` fields and the tick state the jar keeps beside the energy and
 /// items (`EnvironmentalControllerTileEntity.saveAdditional`): radius, bounds, mode, the player
 /// blacklist/whitelist, its `active` flag, the power timeout and the module's own cadence.
@@ -585,6 +592,9 @@ static ENV_SATURATION_EFFECT_KEY: OnceLock<EffectKey> = OnceLock::new();
 /// Slice 31: the resolved registry slot for the slowness module's distinct
 /// `minecraft:slowness` potion (`fx(1, "slowness", …)`, non-instant at this pin).
 static ENV_SLOWNESS_EFFECT_KEY: OnceLock<EffectKey> = OnceLock::new();
+/// Slice 32: the resolved registry slot for the weakness module's distinct
+/// `minecraft:weakness` potion (`fx(17, "weakness", …)`, non-instant at this pin).
+static ENV_WEAKNESS_EFFECT_KEY: OnceLock<EffectKey> = OnceLock::new();
 
 /// One recipe the crafter was taught (`CrafterData.recipes[i]`): the engine recipe it names
 /// and, per grid cell, the item ids that cell accepts. Upstream keeps the ghost grid and asks
@@ -4012,6 +4022,8 @@ fn environmental_module_ids(host: &dyn Host, slots: &[Option<ItemStack>]) -> Vec
                 Some("saturation")
             } else if id == ENV_SLOWNESS_MODULE {
                 Some("slowness")
+            } else if id == ENV_WEAKNESS_MODULE {
+                Some("weakness")
             } else {
                 None
             }
@@ -4181,6 +4193,7 @@ fn env_effect_key(potion: &str) -> Option<EffectKey> {
         "minecraft:blindness" => ENV_BLINDNESS_EFFECT_KEY.get().copied(),
         "minecraft:saturation" => ENV_SATURATION_EFFECT_KEY.get().copied(),
         "minecraft:slowness" => ENV_SLOWNESS_EFFECT_KEY.get().copied(),
+        "minecraft:weakness" => ENV_WEAKNESS_EFFECT_KEY.get().copied(),
         _ => None,
     }
 }
@@ -4666,6 +4679,9 @@ impl Hooks for Mod {
         // Slice 31: the distinct slowness potion needs its own resolved registry slot too.
         let _ = ENV_SLOWNESS_EFFECT_KEY.set(r.effect_key("minecraft:slowness"));
         r.item_key(ENV_SLOWNESS_MODULE);
+        // Slice 32: the distinct weakness potion needs its own resolved registry slot too.
+        let _ = ENV_WEAKNESS_EFFECT_KEY.set(r.effect_key("minecraft:weakness"));
+        r.item_key(ENV_WEAKNESS_MODULE);
         // The carried regeneration-module recipe names this serializer; registering it as a data
         // kind (not a grid recipe) is what lets the game load the jar's file at all.
         r.register_crafting_recipe_serializer("rftoolsutility:syringe", SyringeRecipeKind);
