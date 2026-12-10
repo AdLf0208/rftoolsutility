@@ -1,6 +1,6 @@
 id = "rftoolsutility"
 name = "RFTools Utility"
-version = "0.2.35"
+version = "0.2.36"
 description = """A port of RFTools Utility for Horizon: the tank, a 32,000 mB fluid tank that holds
 one fluid at a time, takes and gives a bucket on a right click, exposes the fluid
 capability on every face and shows its fill level through the jar's own nine textures;
@@ -53,9 +53,10 @@ distinct `minecraft:poison` at amplifier 1 for 0.02, the glowing module an eight
 `minecraft:haste` at amplifier 2 (the stronger amplifier wins over plain haste) for 0.003, and
 the saturationplus module carries the same `minecraft:saturation` at amplifier 2 (the stronger
 amplifier wins over plain saturation) for 0.003, and the speedplus module carries the same
-`minecraft:speed` at amplifier 2 (the stronger amplifier wins over plain speed) for 0.003, so
-twelve distinct ids over sixteen module items are carried and seven fit in the artefact's
-slots at once.
+`minecraft:speed` at amplifier 2 (the stronger amplifier wins over plain speed) for 0.003;
+the featherfalling module is a player buff, not a potion — a buffed player's fall damage is
+halved for 0.001 FE per tick per volume unit — so twelve distinct potion ids over seventeen
+module items are carried and seven fit in the artefact's slots at once.
 `/rftoolsutility environmental` reads the player's own full effect list
 (`effects=id@amp,…`) back from the game.
 The display-only digit is not ported: upstream has no redstone output, only a client

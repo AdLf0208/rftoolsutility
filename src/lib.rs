@@ -55,10 +55,10 @@ use mod_api::{
     CraftingRecipeCodec, CraftingRecipeKind, Direction, EffectKey, Flow, FluidResource, FluidStack,
     Hand, Hooks, Host, HostBlockStates, HostSide, HostTransaction, ITEM_FLUIDS, ITEMS, Identifier,
     InteractionResult, IsSignalSourceEvent, ItemKey, ItemPart, ItemPlace, ItemStack, LevelHost,
-    LevelRef, MobCategory, ModContainer, ModEnergyBuffer, ModFluidTanks, NeighbourUpdate,
-    OnBlockPlacedByEvent, PlayerRef, RecipeInput, RegisterCommandsEvent, Registrar,
-    RegistrationContext, RunModCommandEvent, ServerHost, ServerTickEvent, SpawnReason, Tag, Text,
-    UseItemOnBlockEvent, UsePhase, fluid_util,
+    LevelRef, LivingFallEvent, LoopContext, MobCategory, ModContainer, ModEnergyBuffer,
+    ModFluidTanks, NeighbourUpdate, OnBlockPlacedByEvent, PlayerRef, RecipeInput,
+    RegisterCommandsEvent, Registrar, RegistrationContext, RunModCommandEvent, ServerHost,
+    ServerTickEvent, SpawnReason, Tag, Text, UseItemOnBlockEvent, UsePhase, fluid_util,
 };
 use std::sync::{Mutex, OnceLock};
 
@@ -69,24 +69,24 @@ use runtime::{
     BUFFER_IN_SLOTS, BUFFER_OUT, BUFFER_OUT_SLOTS, CAPACITY, CHANNEL_UNSET, CRAFTER_CAPACITY,
     CRAFTER_RECEIVE, CRAFTER_SLOTS, CheckStack, Click, CounterData, CounterState, CraftMode,
     CrafterTier, DamageMode, ENVIRONMENTAL_CAPACITY, ENVIRONMENTAL_EFFECT_DURATION,
-    ENVIRONMENTAL_MOB_MULTIPLIER, ENVIRONMENTAL_RECEIVE, GHOST_INPUT, GHOST_RESULT, HIGH_YIELD,
-    InvCheckerData, LOW_YIELD, LogicInputs, LogicTable, MATTER_STORAGE, MAX_BEAM_DISTANCE,
-    MatterSource, MobRecipe, RECEIVER_CAPACITY, RECEIVER_RECEIVE, RF_PER_TICK, RedstoneChannels,
-    SENSOR_OFF, SENSOR_ON, SPAWNER_CAPACITY, SPAWNER_RECEIVE, SensorKind, SequencerData,
-    SequencerMode, SequencerState, Speed, TRANSMITTER_CAPACITY, TRANSMITTER_RECEIVE, Tank,
-    TimerData, TimerState, add_matter, analog_branch, analog_neighbours, analog_output,
+    ENVIRONMENTAL_MOB_MULTIPLIER, ENVIRONMENTAL_RECEIVE, FEATHERFALLING_BUFF_TICKS, GHOST_INPUT,
+    GHOST_RESULT, HIGH_YIELD, InvCheckerData, LOW_YIELD, LogicInputs, LogicTable, MATTER_STORAGE,
+    MAX_BEAM_DISTANCE, MatterSource, MobRecipe, RECEIVER_CAPACITY, RECEIVER_RECEIVE, RF_PER_TICK,
+    RedstoneChannels, SENSOR_OFF, SENSOR_ON, SPAWNER_CAPACITY, SPAWNER_RECEIVE, SensorKind,
+    SequencerData, SequencerMode, SequencerState, Speed, TRANSMITTER_CAPACITY, TRANSMITTER_RECEIVE,
+    Tank, TimerData, TimerState, add_matter, analog_branch, analog_neighbours, analog_output,
     analyzer_due, analyzer_status, beam_due, beam_reach, beam_send, bucket_click, carried,
     check_output, clamped, counter_signal, counter_tick as run_counter_tick,
     environmental_affected, environmental_default_maxy, environmental_default_miny,
     environmental_default_mode, environmental_default_radius, environmental_due,
     environmental_effects, environmental_in_area, environmental_module_total,
-    environmental_rf_needed, environmental_volume, fill_level, format_channels, in_beam,
-    invchecker_countdown, invchecker_due, invchecker_signal, logic_cell, logic_neighbours,
-    logic_output, parse_channels, placements, plan, receiver_output, receiver_ready, recipe_for,
-    result_range, rising_edge, sensor_due, sensor_front, sensor_sees, sensor_signal,
-    sequencer_tick as run_sequencer_tick, spawn_at, spawn_cycle, spend, start_cost, start_time,
-    steps, timer_signal, timer_tick as run_timer_tick, transmitter_update, wire_forward,
-    wire_loop_allows, wire_output, wire_source,
+    environmental_rf_needed, environmental_volume, featherfalling_multiplier, fill_level,
+    format_channels, in_beam, invchecker_countdown, invchecker_due, invchecker_signal, logic_cell,
+    logic_neighbours, logic_output, parse_channels, placements, plan, receiver_output,
+    receiver_ready, recipe_for, result_range, rising_edge, sensor_due, sensor_front, sensor_sees,
+    sensor_signal, sequencer_tick as run_sequencer_tick, spawn_at, spawn_cycle, spend, start_cost,
+    start_time, steps, timer_signal, timer_tick as run_timer_tick, transmitter_update,
+    wire_forward, wire_loop_allows, wire_output, wire_source,
 };
 
 /// The tank block and its item (`TankModule.TANK`).
@@ -566,6 +566,11 @@ const ENV_SLOWNESS_MODULE: &str = "rftoolsutility:slowness_module";
 /// slowness. At this pin weakness is registered `fx(17, "weakness", 4738376, H)` — non-instant,
 /// so it persists in `effects=` at the module's duration.
 const ENV_WEAKNESS_MODULE: &str = "rftoolsutility:weakness_module";
+/// Slice 36: `EnvironmentalControllerItem.createFeatherfallingModule()` — a `BuffEModule`
+/// (not a potion effect) at 0.001 FE/tick/volume, no availability flag. Its sprout is the
+/// `living_fall` hook halving a buffed player's fall multiplier; the buff itself is the
+/// per-entity countdown in [`FEATHERFALLING_BUFFS`].
+const ENV_FEATHERFALLING_MODULE: &str = "rftoolsutility:featherfalling_module";
 /// The saved `EnvironmentalData` fields and the tick state the jar keeps beside the energy and
 /// items (`EnvironmentalControllerTileEntity.saveAdditional`): radius, bounds, mode, the player
 /// blacklist/whitelist, its `active` flag, the power timeout and the module's own cadence.
@@ -611,6 +616,41 @@ static ENV_SLOWNESS_EFFECT_KEY: OnceLock<EffectKey> = OnceLock::new();
 /// Slice 32: the resolved registry slot for the weakness module's distinct
 /// `minecraft:weakness` potion (`fx(17, "weakness", …)`, non-instant at this pin).
 static ENV_WEAKNESS_EFFECT_KEY: OnceLock<EffectKey> = OnceLock::new();
+
+/// Slice 36: the featherfalling buffs, one countdown per player entity id (`EntityRef::id`,
+/// the id `living_fall` carries). Upstream keeps this in the player's `BuffProperties`
+/// attachment (`addBuffToPlayer(player, BUFF_FEATHERFALLING, MAXTICKS)`, refreshed by every
+/// controller application); the port's countdown is decremented once per controller
+/// block-entity tick (see `environmental_tick` for why not the server tick).
+/// The `living_fall` hook takes no host, so this cache is how it learns who is buffed —
+/// the same shape `allthearcanistgear` caches its worn loadouts in.
+static FEATHERFALLING_BUFFS: Mutex<std::collections::BTreeMap<u32, i32>> =
+    Mutex::new(std::collections::BTreeMap::new());
+
+fn featherfalling_buffed(entity: u32) -> bool {
+    FEATHERFALLING_BUFFS
+        .lock()
+        .expect("the featherfalling buff cache is never poisoned")
+        .get(&entity)
+        .is_some_and(|ticks| *ticks > 0)
+}
+
+fn grant_featherfalling(entity: u32) {
+    FEATHERFALLING_BUFFS
+        .lock()
+        .expect("the featherfalling buff cache is never poisoned")
+        .insert(entity, FEATHERFALLING_BUFF_TICKS);
+}
+
+fn tick_featherfalling_buffs() {
+    let mut buffs = FEATHERFALLING_BUFFS
+        .lock()
+        .expect("the featherfalling buff cache is never poisoned");
+    buffs.retain(|_, ticks| {
+        *ticks -= 1;
+        *ticks > 0
+    });
+}
 
 /// One recipe the crafter was taught (`CrafterData.recipes[i]`): the engine recipe it names
 /// and, per grid cell, the item ids that cell accepts. Upstream keeps the ghost grid and asks
@@ -4046,6 +4086,8 @@ fn environmental_module_ids(host: &dyn Host, slots: &[Option<ItemStack>]) -> Vec
                 Some("slowness")
             } else if id == ENV_WEAKNESS_MODULE {
                 Some("weakness")
+            } else if id == ENV_FEATHERFALLING_MODULE {
+                Some("featherfalling")
             } else {
                 None
             }
@@ -4074,6 +4116,13 @@ impl BlockEntityPart for EnvironmentalPart {
 /// `EnvironmentalControllerTileEntity.tickServer`: the power timeout, the energy/module gate,
 /// the spend, and (on the potion module's 180-tick cadence) the area effect application.
 fn environmental_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+    // Slice 36: the featherfalling countdown runs here, once per tick for this
+    // controller, NOT in `server_tick`: measured at this pin the server tick
+    // fires once per loaded dimension, so a countdown there ran at twice the
+    // game rate and the 185-tick buff expired ~92 ticks after its grant, long
+    // before the controller's 180-tick re-grant. A block-entity tick is
+    // once-per-tick for its own level (the energy spend below proves it).
+    tick_featherfalling_buffs();
     let pos = event.pos;
     let timeout = read_int(&event.entity.nbt, KEY_ENV_TIMEOUT);
     if timeout > 0 {
@@ -4160,6 +4209,9 @@ fn environmental_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEven
     // naming it. Regeneration and regeneration+ collapse to one effect; haste, speed, night
     // vision and luck are four further distinct ones.
     let effects = environmental_effects(&modules);
+    // Slice 36: `BuffEModule.tick` adds the buff to each affected player (its `apply()`
+    // returns false for every other entity, so non-players never gain it).
+    let featherfalling = modules.contains(&"featherfalling");
     for entity in entities {
         let Some(at) = entity.position(&*host) else {
             continue;
@@ -4176,6 +4228,9 @@ fn environmental_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEven
             .is_some_and(|name| names.split(',').any(|entry| entry == name));
         if !environmental_affected(&mode, is_player, is_mob, is_enemy, listed) {
             continue;
+        }
+        if featherfalling && is_player {
+            grant_featherfalling(entity.id());
         }
         let Some(living) = host.living(entity) else {
             continue;
@@ -4713,6 +4768,9 @@ impl Hooks for Mod {
         // Slice 32: the distinct weakness potion needs its own resolved registry slot too.
         let _ = ENV_WEAKNESS_EFFECT_KEY.set(r.effect_key("minecraft:weakness"));
         r.item_key(ENV_WEAKNESS_MODULE);
+        // Slice 36: featherfalling is a BuffEModule with no potion and no effect key; the
+        // `living_fall` hook below is its whole surface.
+        r.item_key(ENV_FEATHERFALLING_MODULE);
         // The carried regeneration-module recipe names this serializer; registering it as a data
         // kind (not a grid recipe) is what lets the game load the jar's file at all.
         r.register_crafting_recipe_serializer("rftoolsutility:syringe", SyringeRecipeKind);
@@ -4790,6 +4848,8 @@ impl Hooks for Mod {
 
     /// Apply the hand swaps a bucket move queued (`PENDING_SWAP`).
     fn server_tick(&self, host: &mut dyn ServerHost, _event: &mut ServerTickEvent<'_>) {
+        // Slice 36: the featherfalling countdown lives in the controller's
+        // block-entity tick, not here (see `environmental_tick`).
         let swaps: Vec<PendingSwap> = std::mem::take(
             &mut *PENDING_SWAP
                 .lock()
@@ -4810,6 +4870,16 @@ impl Hooks for Mod {
             }
             set_hand(host, player, swap.hand, swap.result);
         }
+    }
+
+    /// Slice 36: `ForgeEventHandlers.onLivingFall` — a player carrying the featherfalling
+    /// buff falls at half the damage multiplier. Plain featherfalling never cancels the
+    /// fall (only featherfallingplus does upstream, a later slice); the hook takes no host,
+    /// so the buffed set is the cache the controller tick fills.
+    fn living_fall(&self, _context: &dyn LoopContext, event: &mut LivingFallEvent<'_>) -> Flow {
+        let buffed = featherfalling_buffed(event.entity);
+        event.multiplier = featherfalling_multiplier(event.kind, buffed, event.multiplier);
+        Flow::Continue
     }
 
     /// `BlockDropsEvent`: a broken tank's own item carries the tank's contents, so placing the

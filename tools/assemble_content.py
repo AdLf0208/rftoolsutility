@@ -403,6 +403,14 @@ CARRIED_ASSETS = [
     "assets/rftoolsutility/textures/item/envmodules/weaknessmoduleitem.png",
     "data/rftoolsutility/advancement/recipes/misc/weakness_module.json",
     "data/rftoolsutility/recipe/weakness_module.json",
+    # Slice 36: the featherfalling module. The artefact's createFeatherfallingModule() is
+    # BuffEModule.create(BUFF_FEATHERFALLING, FEATHERFALLING_RFPERTICK.get()) — a player
+    # buff, not a potion effect, at 0.001 FE/tick/volume with no availability flag. Its jar
+    # files are carried exactly as the other modules' are (the syringe recipe is inert data).
+    "assets/rftoolsutility/models/item/featherfalling_module.json",
+    "assets/rftoolsutility/textures/item/envmodules/featherfallingmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/featherfalling_module.json",
+    "data/rftoolsutility/recipe/featherfalling_module.json",
 ]
 # Slice 8: the jar's `living/*` item tags, byte for byte. A spawner recipe's empty `object` is
 # upstream's "living?" form, and these tags are the yield a living item carries
@@ -574,6 +582,7 @@ TAB = {
         f"{MOD}:saturationplus_module",
         f"{MOD}:slowness_module",
         f"{MOD}:weakness_module",
+        f"{MOD}:featherfalling_module",
     ],
 }
 
@@ -919,6 +928,7 @@ LANG_KEYS = [
     "item.rftoolsutility.saturationplus_module",
     "item.rftoolsutility.slowness_module",
     "item.rftoolsutility.weakness_module",
+    "item.rftoolsutility.featherfalling_module",
     "message.rftoolsutility.environmental_controller.header",
     "message.rftoolsutility.regeneration_module.header",
     "message.rftoolsutility.regenerationplus_module.header",
@@ -936,6 +946,7 @@ LANG_KEYS = [
     "message.rftoolsutility.saturationplus_module.header",
     "message.rftoolsutility.slowness_module.header",
     "message.rftoolsutility.weakness_module.header",
+    "message.rftoolsutility.featherfalling_module.header",
     "message.rftoolsutility.shiftmessage",
     "message.rftoolsutility.tank.header",
     "message.rftoolsutility.tank.contents",
@@ -1286,6 +1297,7 @@ def main() -> None:
         "saturationplus_module",
         "slowness_module",
         "weakness_module",
+        "featherfalling_module",
     ):
         dump(
             assets / "items" / f"{name}.json",
@@ -1333,6 +1345,7 @@ def main() -> None:
         "saturationplus_module",
         "slowness_module",
         "weakness_module",
+        "featherfalling_module",
     ):
         dump(data_dir / "horizon" / "item" / f"{name}.json", {"template": "minecraft:stick"})
     dump(data_dir / "horizon" / "creative_tab" / f"{MOD}.json", TAB)
