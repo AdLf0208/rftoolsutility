@@ -1945,6 +1945,14 @@ pub const HASTE_RF_PER_TICK: f32 = 0.001;
 /// Slice 22: `EnvironmentalControllerItem.createHasteModule()`'s
 /// `PotionEffectModule.create("haste", 0, …)` — amplifier 0 (haste I).
 pub const HASTE_AMPLIFIER: i32 = 0;
+/// Slice 33: `EnvironmentalConfiguration.HASTEPLUS_RFPERTICK` (`hastePlusRFPerTick` default
+/// 0.003) — FE per tick per unit of volume for the haste+ module. The artefact passes no
+/// availability flag to `createHastePlusModule()`, so there is no config boolean to bake.
+pub const HASTEPLUS_RF_PER_TICK: f32 = 0.003;
+/// Slice 33: `EnvironmentalControllerItem.createHastePlusModule()`'s
+/// `PotionEffectModule.create("haste", 2, …)` — amplifier 2 (haste III), the same
+/// `minecraft:haste` potion as plain haste, so strongest-wins collapses the pair to haste@2.
+pub const HASTEPLUS_AMPLIFIER: i32 = 2;
 /// Slice 23: `EnvironmentalConfiguration.SPEED_RFPERTICK` (`speedRFPerTick` default) —
 /// FE per tick per unit of volume for the speed module.
 pub const SPEED_RF_PER_TICK: f32 = 0.001;
@@ -2030,6 +2038,7 @@ pub fn environmental_module(id: &str) -> Option<(i32, f32)> {
         "regeneration" => Some((0, REGENERATION_RF_PER_TICK)),
         "regenerationplus" => Some((REGENERATIONPLUS_AMPLIFIER, REGENERATIONPLUS_RF_PER_TICK)),
         "haste" => Some((HASTE_AMPLIFIER, HASTE_RF_PER_TICK)),
+        "hasteplus" => Some((HASTEPLUS_AMPLIFIER, HASTEPLUS_RF_PER_TICK)),
         "speed" => Some((SPEED_AMPLIFIER, SPEED_RF_PER_TICK)),
         "nightvision" => Some((NIGHTVISION_AMPLIFIER, NIGHTVISION_RF_PER_TICK)),
         "luck" => Some((LUCK_AMPLIFIER, LUCK_RF_PER_TICK)),
@@ -2078,7 +2087,7 @@ pub fn environmental_strongest_amplifier(modules: &[&str]) -> i32 {
 pub fn environmental_module_potion(id: &str) -> Option<&'static str> {
     match id {
         "regeneration" | "regenerationplus" => Some("minecraft:regeneration"),
-        "haste" => Some("minecraft:haste"),
+        "haste" | "hasteplus" => Some("minecraft:haste"),
         "speed" => Some("minecraft:speed"),
         "nightvision" => Some("minecraft:night_vision"),
         "luck" => Some("minecraft:luck"),
@@ -5184,6 +5193,77 @@ mod tests {
                 ("minecraft:water_breathing", 0),
                 ("minecraft:poison", 1),
             ]
+        );
+    }
+
+    // Slice 33: `createHastePlusModule()` at f799314 is
+    //   PotionEffectModule.create("haste", 2, PlayerBuff.BUFF_HASTEPLUS,
+    //                             HASTEPLUS_RFPERTICK.get())
+    // with `hastePlusRFPerTick` default 0.003 (EnvironmentalConfiguration.java:75-77) and no
+    // availability flag (the four-argument create, so players are always allowed). It names the
+    // same `minecraft:haste` potion as plain haste at amplifier 2 (`fx(2, "haste", 14270531, B)`
+    // at this pin, non-instant), so strongest-wins collapses both modules to one haste@2 effect
+    // while both still pay their own truncated cost.
+    #[test]
+    fn the_hasteplus_module_names_minecraft_haste_at_amplifier_two_and_its_own_cost() {
+        assert_eq!(environmental_module("hasteplus"), Some((2, 0.003)));
+        assert_eq!(
+            environmental_module_potion("hasteplus"),
+            Some("minecraft:haste")
+        );
+    }
+
+    #[test]
+    fn hasteplus_pays_its_own_truncated_cost_and_the_installable_seven_slot_rate() {
+        let volume = environmental_volume(20, 100, 104);
+        assert_eq!(volume, 6283);
+        // (int)(0.003 x 6283) = 18; plain haste pays (int)(0.001 x 6283) = 6, and both pay.
+        assert_eq!(environmental_module_total(&["hasteplus"], volume), 18);
+        assert_eq!(
+            environmental_module_total(&["haste", "hasteplus"], volume),
+            24
+        );
+        // The installable seven-slot set with hasteplus replacing poison and plain haste still
+        // installed beside it: 18 + 28 + 6 + 6 + 6 + 12 + 6 = 82, doubled = 164.
+        let seven_with_hasteplus = [
+            "hasteplus",
+            "regenerationplus",
+            "haste",
+            "speed",
+            "nightvision",
+            "luck",
+            "waterbreathing",
+        ];
+        assert_eq!(
+            environmental_module_total(&seven_with_hasteplus, volume),
+            82
+        );
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&seven_with_hasteplus, volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            164
+        );
+    }
+
+    #[test]
+    fn hasteplus_wins_over_plain_haste_at_every_slot_order() {
+        // Strongest-wins: whichever of plain haste / hasteplus sits first, the single collapsed
+        // minecraft:haste entry carries amplifier 2.
+        assert_eq!(
+            environmental_effects(&["hasteplus", "haste", "speed"]),
+            vec![("minecraft:haste", 2), ("minecraft:speed", 0)]
+        );
+        assert_eq!(
+            environmental_effects(&["haste", "hasteplus", "speed"]),
+            vec![("minecraft:haste", 2), ("minecraft:speed", 0)]
+        );
+        assert_eq!(
+            environmental_effects(&["haste"]),
+            vec![("minecraft:haste", 0)]
         );
     }
 

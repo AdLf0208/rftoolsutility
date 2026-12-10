@@ -505,6 +505,11 @@ const ENV_PLUS_MODULE: &str = "rftoolsutility:regenerationplus_module";
 /// Slice 22: `EnvironmentalControllerItem.createHasteModule()` — the distinct
 /// `minecraft:haste` potion at amplifier 0 and 0.001 FE/tick/volume.
 const ENV_HASTE_MODULE: &str = "rftoolsutility:haste_module";
+/// Slice 33: `EnvironmentalControllerItem.createHastePlusModule()` — the same
+/// `minecraft:haste` potion as plain haste at amplifier 2 and 0.003 FE/tick/volume. The
+/// artefact passes no availability flag. No new effect key: it shares plain haste's
+/// `minecraft:haste` slot, and `environmental_effects` collapses the pair strongest-wins.
+const ENV_HASTEPLUS_MODULE: &str = "rftoolsutility:hasteplus_module";
 /// Slice 23: `EnvironmentalControllerItem.createSpeedModule()` — the distinct
 /// `minecraft:speed` potion at amplifier 0 and 0.001 FE/tick/volume.
 const ENV_SPEED_MODULE: &str = "rftoolsutility:speed_module";
@@ -4004,6 +4009,8 @@ fn environmental_module_ids(host: &dyn Host, slots: &[Option<ItemStack>]) -> Vec
                 Some("regenerationplus")
             } else if id == ENV_HASTE_MODULE {
                 Some("haste")
+            } else if id == ENV_HASTEPLUS_MODULE {
+                Some("hasteplus")
             } else if id == ENV_SPEED_MODULE {
                 Some("speed")
             } else if id == ENV_NIGHTVISION_MODULE {
@@ -4652,6 +4659,9 @@ impl Hooks for Mod {
         // Slice 22: the distinct haste potion needs its own resolved registry slot.
         let _ = ENV_HASTE_EFFECT_KEY.set(r.effect_key("minecraft:haste"));
         r.item_key(ENV_HASTE_MODULE);
+        // Slice 33: haste+ declares the same `minecraft:haste` potion at amplifier 2; no new
+        // effect key is needed (plain haste's slot above serves both).
+        r.item_key(ENV_HASTEPLUS_MODULE);
         // Slice 23: the distinct speed potion needs its own resolved registry slot too.
         let _ = ENV_SPEED_EFFECT_KEY.set(r.effect_key("minecraft:speed"));
         r.item_key(ENV_SPEED_MODULE);

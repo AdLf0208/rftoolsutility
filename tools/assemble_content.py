@@ -285,6 +285,15 @@ CARRIED_ASSETS = [
     "assets/rftoolsutility/textures/item/envmodules/hastemoduleitem.png",
     "data/rftoolsutility/advancement/recipes/misc/haste_module.json",
     "data/rftoolsutility/recipe/haste_module.json",
+    # Slice 33: the haste+ module. The artefact's createHastePlusModule() is
+    # PotionEffectModule.create("haste", 2, BUFF_HASTEPLUS, HASTEPLUS_RFPERTICK.get()) — the
+    # same minecraft:haste potion as plain haste at amplifier 2 and 0.003 FE/tick/volume, with
+    # no availability flag. Its jar files are carried exactly as regeneration+'s are (its recipe
+    # is a plain crafting_shaped over the moduleplus template, not the syringe kind).
+    "assets/rftoolsutility/models/item/hasteplus_module.json",
+    "assets/rftoolsutility/textures/item/envmodules/hasteplusmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/hasteplus_module.json",
+    "data/rftoolsutility/recipe/hasteplus_module.json",
     # Slice 23: the fourth environmental module. The artefact's
     # `createSpeedModule()` is `PotionEffectModule.create("speed", 0, BUFF_SPEED,
     # SPEED_RFPERTICK.get())` — a distinct minecraft:speed potion at 0.001 FE/tick/volume.
@@ -531,6 +540,7 @@ TAB = {
         f"{MOD}:regeneration_module",
         f"{MOD}:regenerationplus_module",
         f"{MOD}:haste_module",
+        f"{MOD}:hasteplus_module",
         f"{MOD}:speed_module",
         f"{MOD}:nightvision_module",
         f"{MOD}:luck_module",
@@ -873,6 +883,7 @@ LANG_KEYS = [
     "item.rftoolsutility.regeneration_module",
     "item.rftoolsutility.regenerationplus_module",
     "item.rftoolsutility.haste_module",
+    "item.rftoolsutility.hasteplus_module",
     "item.rftoolsutility.speed_module",
     "item.rftoolsutility.nightvision_module",
     "item.rftoolsutility.luck_module",
@@ -887,6 +898,7 @@ LANG_KEYS = [
     "message.rftoolsutility.regeneration_module.header",
     "message.rftoolsutility.regenerationplus_module.header",
     "message.rftoolsutility.haste_module.header",
+    "message.rftoolsutility.hasteplus_module.header",
     "message.rftoolsutility.speed_module.header",
     "message.rftoolsutility.nightvision_module.header",
     "message.rftoolsutility.luck_module.header",
@@ -1234,6 +1246,7 @@ def main() -> None:
         "regeneration_module",
         "regenerationplus_module",
         "haste_module",
+        "hasteplus_module",
         "speed_module",
         "nightvision_module",
         "luck_module",
@@ -1278,6 +1291,7 @@ def main() -> None:
         "regeneration_module",
         "regenerationplus_module",
         "haste_module",
+        "hasteplus_module",
         "speed_module",
         "nightvision_module",
         "luck_module",
