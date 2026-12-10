@@ -286,3 +286,172 @@ No texture, model or lang file is invented. The module's effect (amplifier 2 on 
 `minecraft:regeneration` potion as the first module) and its 0.0045 FE/tick/volume cost are code,
 in `src/runtime.rs`, read from the artefact at `f799314`; the 21 other module items are still not
 carried, and the `BuffEModule` half is `blocked(no-player-buff-oracle)` at this pin.
+
+## Slice 22 — the haste module (`haste_module`)
+
+One more jar item, regenerated deterministically by `tools/assemble_content.py` from the same pack
+jar (`rftoolsutility-1.21-7.0.13.jar`, SHA-256 `615642b1…d3ff`). The artefact's
+`createHasteModule()` is `PotionEffectModule.create("haste", 0, BUFF_HASTE, HASTE_RFPERTICK.get())`
+at 0.001 FE/tick/volume — a **distinct** `minecraft:haste` potion, unlike the two regeneration
+modules' shared id.
+
+| File | Origin / adaptation |
+|---|---|
+| `assets/rftoolsutility/models/item/haste_module.json` | jar, byte for byte |
+| `assets/rftoolsutility/textures/item/envmodules/hastemoduleitem.png` | jar, byte for byte |
+| `assets/rftoolsutility/items/haste_module.json` | generated 26.3 item definition (`minecraft:model`) |
+| `data/rftoolsutility/horizon/item/haste_module.json` | generated `{"template": "minecraft:stick"}` — a standalone module item needs its own declaration (slice 20's load-time trap) |
+| `data/rftoolsutility/recipe/haste_module.json` | jar, byte for byte: the inert `rftoolsutility:syringe` kind (the syringe item is not ported), so the e2e gives the module |
+| `data/rftoolsutility/advancement/recipes/misc/haste_module.json` | jar, byte for byte |
+| `data/rftoolsutility/horizon/creative_tab/rftoolsutility.json` | the new module added to the tab |
+| `assets/rftoolsutility/lang/en_us.json` | the jar's item name and `message.rftoolsutility.haste_module.header` line, verbatim |
+
+No texture, model or lang file is invented. The module's distinct id, amplifier 0, and its 0.001
+FE/tick/volume cost are code in `src/runtime.rs`, read from the artefact at `f799314`; the 20 other
+module items are still not carried, and the `BuffEModule` half is `blocked(no-player-buff-oracle)`
+at this pin.
+
+## Slice 23 — the speed module (`speed_module`)
+
+One more jar item, regenerated deterministically by `tools/assemble_content.py` from the same pack
+jar (`rftoolsutility-1.21-7.0.13.jar`, SHA-256 `615642b1…d3ff`). The artefact's
+`createSpeedModule()` is `PotionEffectModule.create("speed", 0, BUFF_SPEED, SPEED_RFPERTICK.get())`
+with `speedRFPerTick = 0.001` FE/tick/volume — a **third distinct** `minecraft:speed` potion beside
+regeneration and haste.
+
+| File | Origin / adaptation |
+|---|---|
+| `assets/rftoolsutility/models/item/speed_module.json` | jar, byte for byte |
+| `assets/rftoolsutility/textures/item/envmodules/speedmoduleitem.png` | jar, byte for byte |
+| `assets/rftoolsutility/items/speed_module.json` | generated 26.3 item definition (`minecraft:model`) |
+| `data/rftoolsutility/horizon/item/speed_module.json` | generated `{"template": "minecraft:stick"}` — a standalone module item needs its own declaration (slice 20's load-time trap) |
+| `data/rftoolsutility/recipe/speed_module.json` | jar, byte for byte: the inert `rftoolsutility:syringe` kind (the syringe item is not ported), so the e2e gives the module |
+| `data/rftoolsutility/advancement/recipes/misc/speed_module.json` | jar, byte for byte |
+| `data/rftoolsutility/horizon/creative_tab/rftoolsutility.json` | the new module added to the tab |
+| `assets/rftoolsutility/lang/en_us.json` | the jar's item name and `message.rftoolsutility.speed_module.header` line, verbatim |
+
+No texture, model or lang file is invented. The module's distinct id, amplifier 0, and its 0.001
+FE/tick/volume cost are code in `src/runtime.rs`, read from the artefact at `f799314`; the 19 other
+module items are still not carried, and the `BuffEModule` half is `blocked(no-player-buff-oracle)`
+at this pin.
+
+## Slice 24 — the night vision module (`nightvision_module`)
+
+One more jar item, regenerated deterministically by `tools/assemble_content.py` from the same pack
+jar (`rftoolsutility-1.21-7.0.13.jar`, SHA-256 `615642b1…d3ff`). The artefact's
+`createNightvisionModule()` is `PotionEffectModule.create("night_vision", 0, BUFF_NIGHTVISION,
+NIGHTVISION_RFPERTICK.get())` with `nightvisionRFPerTick = 0.001` — a fourth distinct potion beside
+regeneration, haste and speed.
+
+| File | Origin / adaptation |
+|---|---|
+| `assets/rftoolsutility/models/item/nightvision_module.json` | jar, byte for byte |
+| `assets/rftoolsutility/textures/item/envmodules/nightvisionmoduleitem.png` | jar, byte for byte |
+| `assets/rftoolsutility/items/nightvision_module.json` | generated 26.3 item definition (`minecraft:model`) |
+| `data/rftoolsutility/horizon/item/nightvision_module.json` | generated `{"template": "minecraft:stick"}` — a standalone module item needs its own declaration (slice 20's load-time trap) |
+| `data/rftoolsutility/recipe/nightvision_module.json` | jar, byte for byte: the inert `rftoolsutility:syringe` kind (the syringe item is not ported), so the e2e gives the module |
+| `data/rftoolsutility/advancement/recipes/misc/nightvision_module.json` | jar, byte for byte |
+| `data/rftoolsutility/horizon/creative_tab/rftoolsutility.json` | the new module added to the tab |
+| `assets/rftoolsutility/lang/en_us.json` | the jar's item name and `message.rftoolsutility.nightvision_module.header` line, verbatim |
+
+No texture, model or lang file is invented. The module's distinct id, amplifier 0, and its 0.001
+FE/tick/volume cost are code in `src/runtime.rs`, read from the artefact at `f799314`; the 18 other
+module items are still not carried, and the `BuffEModule` half is `blocked(no-player-buff-oracle)`
+at this pin. The arithmetic is recomputed in `notes.md` § Slice 24: five modules cost 55 per tick
+before the `MODE_ALL` doubling (= 110), not the four-module 49 (= 98).
+
+## Slice 25 — the luck module (0.2.24)
+
+`tools/assemble_content.py` regenerated `assets/` and `data/` deterministically from the jar
+(`615642b1…d3ff`, 1,051 entries) and added the artefact's sixth environmental module verbatim:
+
+| file | what changed |
+|---|---|
+| `assets/rftoolsutility/models/item/luck_module.json` | the jar's `minecraft:item/generated` model with `item/envmodules/luckmoduleitem` |
+| `assets/rftoolsutility/textures/item/envmodules/luckmoduleitem.png` | the jar's own texture, byte for byte |
+| `data/rftoolsutility/recipe/luck_module.json` | the jar's `rftoolsutility:syringe` recipe (inert data kind; the syringe item is not ported) |
+| `data/rftoolsutility/advancement/recipes/misc/luck_module.json` | the jar's advancement, verbatim |
+| `assets/rftoolsutility/items/luck_module.json`, `data/rftoolsutility/horizon/item/luck_module.json` | generated item definition and `minecraft:stick` horizon template |
+| `assets/rftoolsutility/lang/en_us.json` | the jar's `item.rftoolsutility.luck_module` and `message.rftoolsutility.luck_module.header` lines, verbatim |
+| `data/rftoolsutility/horizon/creative_tab/rftoolsutility.json` | the new module added to the tab |
+
+No texture, model or lang file is invented. The module's distinct id (`minecraft:luck`), amplifier 0,
+and its 0.002 FE/tick/volume cost are code in `src/runtime.rs`, read from the artefact at `f799314`.
+The arithmetic is recomputed in `notes.md` § Slice 25: six modules cost 67 per tick before the
+`MODE_ALL` doubling (= 134), a 24 rise from slice 24's five-module 110; the game measured `rf=134`
+and a 65x134 buffer drop. The `BuffEModule` half is `blocked(no-player-buff-oracle)` at this pin.
+
+## Slice 26 — the water breathing module (0.2.25)
+
+`tools/assemble_content.py` regenerated `assets/` and `data/` deterministically from the jar
+(`615642b1…d3ff`, 1,051 entries) and added the artefact's seventh environmental module verbatim:
+
+| file | what changed |
+|---|---|
+| `assets/rftoolsutility/models/item/waterbreathing_module.json` | the jar's `minecraft:item/generated` model with `item/envmodules/waterbreathingmoduleitem` |
+| `assets/rftoolsutility/textures/item/envmodules/waterbreathingmoduleitem.png` | the jar's own texture, byte for byte |
+| `data/rftoolsutility/recipe/waterbreathing_module.json` | the jar's `rftoolsutility:syringe` recipe (inert data kind; the syringe item is not ported) |
+| `data/rftoolsutility/advancement/recipes/misc/waterbreathing_module.json` | the jar's advancement, verbatim |
+| `assets/rftoolsutility/items/waterbreathing_module.json`, `data/rftoolsutility/horizon/item/waterbreathing_module.json` | generated item definition and `minecraft:stick` horizon template |
+| `assets/rftoolsutility/lang/en_us.json` | the jar's `item.rftoolsutility.waterbreathing_module` and `message.rftoolsutility.waterbreathing_module.header` lines, verbatim |
+| `data/rftoolsutility/horizon/creative_tab/rftoolsutility.json` | the new module added to the tab |
+
+No texture, model or lang file is invented. The module's distinct id (`minecraft:water_breathing`),
+amplifier 0, and its 0.001 FE/tick/volume cost are code in `src/runtime.rs`, read from the
+artefact at `f799314` (the artefact spells its config key `watherBreathingRFPerTick`). The
+arithmetic is recomputed in `notes.md` § Slice 26: seven modules cost 73 per tick before the
+`MODE_ALL` doubling (= 146), a 12 rise from slice 25's six-module 134; the brief's `rf=122` is
+stale and was not asserted. The game measured `rf=146` and a 66x146 buffer drop. The
+`BuffEModule` half stays `blocked(no-player-buff-oracle)` at this pin.
+
+## Slice 27 — the poison module (`poison_module`, 2026-11-25)
+
+`createPoisonModule()` at `f799314` is
+`PotionEffectModule.create("poison", 1, BUFF_POISON, POISON_RFPERTICK.get(), () ->
+poisonAvailable.get())` — a distinct `minecraft:poison` potion at amplifier **1** for **0.02**
+FE/tick/volume, with a server config flag (`poisonAvailable`, default false) that gates players.
+
+| File | What it is |
+|---|---|
+| `assets/rftoolsutility/models/item/poison_module.json` | jar, byte for byte |
+| `assets/rftoolsutility/textures/item/envmodules/poisonmoduleitem.png` | jar, byte for byte |
+| `assets/rftoolsutility/items/poison_module.json` | generated 26.3 item definition (`minecraft:model`) |
+| `data/rftoolsutility/horizon/item/poison_module.json` | generated `{"template": "minecraft:stick"}` — a standalone module item needs its own declaration |
+| `data/rftoolsutility/recipe/poison_module.json` | jar, byte for byte: the inert `rftoolsutility:syringe` kind (the syringe item is not ported), so the e2e gives the module |
+| `data/rftoolsutility/advancement/recipes/misc/poison_module.json` | jar, byte for byte |
+| `assets/rftoolsutility/lang/en_us.json` | the jar's item name and `message.rftoolsutility.poison_module.header`, verbatim |
+| `data/rftoolsutility/horizon/creative_tab/rftoolsutility.json` | the new module added to the tab |
+
+No texture, model or lang file is invented. The jar's
+`message.rftoolsutility.poison_module.warning` ("This module only works on mobs (see config)")
+is deliberately **not** carried: the pin has no config surface, so the port bakes the functional
+state (poison applies to players) and that tooltip would be false. The artefact's 7-slot ceiling
+makes the eighth module installable only by replacing the weaker regeneration module; the e2e
+does that and proves the seventh distinct id and the recomputed `rf=378` in game.
+
+## Slice 28 — the glowing module (`glowing_module`, 2026-11-25)
+
+`createGlowingModule()` at `f799314` is
+`PotionEffectModule.create("glowing", 0, BUFF_GLOWING, GLOWING_RFPERTICK.get())` — a distinct
+`minecraft:glowing` potion at amplifier **0** for **0.001** FE/tick/volume. The artefact passes
+**no availability flag** (there is no `glowingAvailable` boolean), so none is invented. The
+brief's `strength` proposal has no referent: the artefact has no `createStrengthModule()`, and
+`minecraft:strength` is registered at the pin only as a vanilla effect.
+
+| File | What it is |
+|---|---|
+| `assets/rftoolsutility/models/item/glowing_module.json` | jar, byte for byte |
+| `assets/rftoolsutility/textures/item/envmodules/glowingmoduleitem.png` | jar, byte for byte |
+| `assets/rftoolsutility/items/glowing_module.json` | generated 26.3 item definition (`minecraft:model`) |
+| `data/rftoolsutility/horizon/item/glowing_module.json` | generated `{"template": "minecraft:stick"}` — a standalone module item needs its own declaration |
+| `data/rftoolsutility/recipe/glowing_module.json` | jar, byte for byte: the inert `rftoolsutility:syringe` kind (the syringe item is not ported), so the e2e gives the module |
+| `data/rftoolsutility/advancement/recipes/misc/glowing_module.json` | jar, byte for byte |
+| `assets/rftoolsutility/lang/en_us.json` | the jar's item name and `message.rftoolsutility.glowing_module.header`, verbatim |
+| `data/rftoolsutility/horizon/creative_tab/rftoolsutility.json` | the new module added to the tab |
+
+No texture, model or lang file is invented. The artefact's `PlayerBuff.BUFF_GLOWING` half stays
+`blocked(no-player-buff-oracle)` (0 buff surfaces at this pin): a user sees the potion effect, not
+the mod's internal buff list. The nine-module arithmetic (`(int)(0.001×6283)=6`, sum 204, ×2 =
+408) is recorded but **not** asserted in game: `ENV_MODULES` is 7, so the e2e replaces poison with
+glowing and proves the achievable `rf=140` (down from the poison baseline's 378) with the eighth
+distinct id in the player's own `effects=` readout.

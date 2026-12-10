@@ -894,3 +894,281 @@ back-of-envelope corrected to 74 against the artefact) are recorded in `notes.md
 traps this slice cost".
 
 Skills: superpowers/using-superpowers, brainstorming, writing-plans, test-driven-development, systematic-debugging, verification-before-completion; BeautifulRust/rust-best-practices
+
+## Slice 22 — distinct-id potion modules (0.2.21, forwarded to AdLf-PC)
+
+All Rust ladder steps went through `build-slot.sh run --job W1-rftoolsutility --port
+ports/rftoolsutility --step test|lint|build|check`, each printing `build-slot: forwarding … to the
+remote runner` (hostname `AdLf-PC`); `BUILD_LOCAL=1` was never set. The launcher native build and the
+game/ctl legs ran locally in `--step native`/`--step e2e` leases. No lease was backgrounded and no
+turn ended with a shell outstanding. Logs: `../evidence/rftoolsutility/{slice22-red,slice22-green,
+slice22-lint,slice22-build-1,slice22-build-2,slice22-check,slice22-check-fits,slice22-fits-fullsha,
+slice22-final-test,slice22-final-lint,slice22-package-gate}.log` and
+`../evidence/rftoolsutility-e2e/e2e-slice22-*.log`.
+
+| # | check | command | result |
+|---|---|---|---|
+| 0 | effect-surface gate | artefact `f799314` + SDK grep | **not blocked**: `createHasteModule()` = `PotionEffectModule.create("haste", 0, BUFF_HASTE, 0.001)`; `LivingRef::effects` stamped; `BuffEModule` half `blocked(no-player-buff-oracle)` |
+| 1 | red, unit | four new rules stubbed `todo!()`/missing table, `cargo test --offline` | **FAILED. 194 passed; 4 failed**, each at the new rule (`slice22-red.log`) |
+| 2 | green, unit | `cargo test --offline` | **198 passed; 0 failed** (`sdk-test.log`, regenerated for 0.2.21 after the final build) |
+| 3 | fmt + clippy | `cargo fmt --check`, `cargo clippy --all-targets --offline -- -D warnings` | clean, 0 warnings (`sdk-clippy.log`) |
+| 4 | build ×2 | `rm -f Cargo.lock && cargo horizon-mod build`, twice | `cmp` identical; **278,222 B**, sha `1bea06a8…30199`, 352 entries, no `Cargo.lock` (`slice22-build-{a,b}.sha`) |
+| 5 | check | `cargo horizon-mod check rftoolsutility.hmod` | `rftoolsutility 0.2.21 (native-mod, format native-1/0a875da…/e59da909…, for 26.3)`, **CHECK_EXIT:0** (`slice22-check.log`) |
+| 6 | fits the pin | `fits … --build 0a875da91dbb0fdcb7ba8c42c11341aa229af51a` | `0a875da  made for`, **PIN_FITS_EXIT:0** (`slice22-fits-fullsha.log`) |
+| 7 | fits another build | `fits … --build 0b14f8acfd97fa2c750e42795249dcc981178ca4` | `0b14f8a  fits`, **OTHER_FITS_EXIT:0** (same log) |
+| 8 | gate | `verify-sdk-package.py rftoolsutility` | **1/1** (package matches the tree, R9, 198 tests, 0 warnings, skills gate; `slice22-package-gate.log`) |
+| 9 | native build | `launcher-game.sh build rftoolsutility` | `Compiling rftoolsutility (1 of 1)`, `native-0a875da-b08c673a9072` (`slice22-native-build.log`); no stale tag existed |
+| 10 | in game, PASS | `build-slot.sh run --step e2e -- bash ports/rftoolsutility/tools/e2e-environmental3.sh` | **PASS**, `EXIT:0` — EN3-0–EN3-4 (`e2e-slice22-environmental3.log`) |
+| 11 | in game, control | `CONTROL=1` (the unmodded Nightly) | **FAIL: ctl place … refused three times**, `EXIT:1` (`e2e-slice22-environmental3-control.log`) |
+| 12 | in game, c/f | `SELFTEST=1 SELFTEST_AT=environmental3` | **FAIL: SELFTEST environmental3: the powered haste module read minecraft:haste@0, expected the amplifier inverted**, `EXIT:1` (`e2e-slice22-environmental3-selftest.log`) |
+| 13 | no regression | the same game, `e2e-environmental.sh`, `e2e-environmental2.sh` | each **PASS**, `EXIT:0` (`e2e-slice22-environmental{,2}-regression.log`) |
+| 14 | log gate | `check-e2e-logs.py rftoolsutility-e2e --strict` | `logs=132 ok=132 missing-exit=0 bad-exit=0`, `EXIT:0` (`slice22-e2e-gate.log`) |
+| 15 | skills | `check-skills.py --notes ports/rftoolsutility` | `Skills line present`, `SKILLS GATE: PASS` |
+
+**Traps handled:** `--build <7-hex>` for `fits` now fails on the upstream GitHub releases API (404),
+so the full 40-hex shas were used and resolved from the port's own `.horizon/cache/` — both required
+`made for`/`fits` lines print. rustfmt was applied locally before the forwarded lint; the final
+`sdk-test.log`/`sdk-clippy.log` were staged under unique names and copied in after the last
+forwarded run so the gate reports 198 passed / 0 warnings. `E2E_TMP` and all path exports came from
+`launcher-game.sh env`, never `/tmp`. The manifest, README and crate doc were edited before the
+final build; the later notes/VALIDATION/CONTENT edits are not packed and the gate still reports
+`package matches the tree`. R9 holds (SDK path dep only, no `[workspace]`, no packed lock); no local
+type or variant is named `Block`/`Item`, so neither `fits` run false-failed.
+
+## Slice 23 — the speed module (0.2.22, forwarded to AdLf-PC)
+
+All Rust ladder steps went through `build-slot.sh run --job W1-rftoolsutility --port
+ports/rftoolsutility --step test|lint|build|check`, each printing `build-slot: forwarding … to the
+remote runner` (hostname `AdLf-PC`); `BUILD_LOCAL=1` was never set. The launcher native build and the
+game/ctl legs ran locally in `--step native`/`--step e2e` leases. No lease was backgrounded and no
+turn ended with a shell outstanding. Logs: `../evidence/rftoolsutility/{slice23-red,slice23-green,
+slice23-lint,slice23-build-1,slice23-build-2,slice23-fits-fullsha,slice23-check,
+slice23-final-test,slice23-package-gate}.log` and `../evidence/rftoolsutility-e2e/e2e-slice23-*.log`.
+
+| # | check | command | result |
+|---|---|---|---|
+| 0 | effect-surface gate | artefact `f799314` + SDK grep | **not blocked**: `createSpeedModule()` = `PotionEffectModule.create("speed", 0, BUFF_SPEED, 0.001)`; `LivingRef::effects` stamped; `BuffEModule` half `blocked(no-player-buff-oracle)` |
+| 1 | red, unit | three new rules written first, `cargo test --offline` | **FAILED. 198 passed; 3 failed**, each at the new speed rule (`slice23-red.log`) |
+| 2 | green, unit | `cargo test --offline` | **201 passed; 0 failed** (`sdk-test.log`, regenerated after the final build) |
+| 3 | fmt + clippy | `cargo fmt --check`, `cargo clippy --all-targets --offline -- -D warnings` | clean, 0 warnings (`sdk-clippy.log`) |
+| 4 | build ×2 | `rm -f Cargo.lock && cargo horizon-mod build`, twice, copied from `target/horizon-mod/` to the port root | `cmp` identical; **280,994 B**, sha `cd96eaf5…08eb04b92edfa5f082d8a2a`, 358 entries, no `Cargo.lock` (`slice23-build-{a,b}.sha`) |
+| 5 | check | `cargo horizon-mod check rftoolsutility.hmod` | `rftoolsutility 0.2.22 (native-mod, format native-1/0a875da…/e59da909…, for 26.3)`, **CHECK_EXIT:0** (`slice23-check.log`) |
+| 6 | fits the pin | `fits … --build 0a875da91dbb0fdcb7ba8c42c11341aa229af51a` | `0a875da  made for`, **PIN_FITS_EXIT:0** (`slice23-fits-fullsha.log`) |
+| 7 | fits another build | `fits … --build 0b14f8acfd97fa2c750e42795249dcc981178ca4` | `0b14f8a  fits`, **OTHER_FITS_EXIT:0** (same log) |
+| 8 | gate | `verify-sdk-package.py rftoolsutility` | **1/1** (package matches the tree, R9, 201 tests, 0 warnings, skills gate; `slice23-package-gate.log`) |
+| 9 | native build | `launcher-game.sh build rftoolsutility` | `Compiling rftoolsutility (1 of 1)`, `native-0a875da-44ea2f3ce3cb` (`slice23-native-build.log`); no stale tag existed; first attempt hit another port's transient launcher cache lock and was re-issued |
+| 10 | in game, PASS | `build-slot.sh run --step e2e -- bash ports/rftoolsutility/tools/e2e-environmental4.sh` | **PASS**, `EXIT:0` — EN4-0–EN4-5 (`e2e-slice23-environmental4.log`): `rf=98` (not the brief's 92), third id `minecraft:speed@0`, real buffer drop 65x98 |
+| 11 | in game, control | `CONTROL=1` (the unmodded Nightly) | **FAIL: ctl place … refused three times**, `EXIT:1` (`e2e-slice23-environmental4-control.log`) |
+| 12 | in game, c/f | `SELFTEST=1 SELFTEST_AT=environmental4` | **FAIL: SELFTEST environmental4: the powered speed module read minecraft:speed@0, expected the amplifier inverted**, `EXIT:1` (`e2e-slice23-environmental4-selftest.log`) |
+| 13 | no regression | the same game, `e2e-environmental.sh`, `e2e-environmental2.sh`, `e2e-environmental3.sh` | each **PASS**, `EXIT:0` (`e2e-slice23-environmental{,2,3}-regression.log`) |
+| 14 | log gate | `check-e2e-logs.py rftoolsutility-e2e --strict` | `logs=138 ok=138 missing-exit=0 bad-exit=0`, `EXIT:0` (`slice23-e2e-gate.log`) |
+| 15 | skills | `check-skills.py --notes ports/rftoolsutility` | `Skills line present`, `SKILLS GATE: PASS` |
+
+**Traps handled:** the brief's `rf=92` was arithmetically inconsistent with the artefact's
+`speedRFPerTick = 0.001`: recomputed per-module truncation gives 9+28+6+6 = 49, doubled in
+`MODE_ALL` = 98, and the game confirmed `rf=98` with a 65x98 buffer drop. `fits` used the full
+40-hex build shas (a 7-hex query 404s) and both required lines printed. The forwarded runner
+excludes `*.rs` from pull-back, so rustfmt was applied locally before the forwarded lint and the
+final `sdk-test.log`/`sdk-clippy.log` were staged under unique names and copied in after the last
+forwarded run, so the gate reports 201 passed / 0 warnings. `cargo horizon-mod build` writes into
+`target/horizon-mod/`; each of the two builds was copied to the port root before `check`/`fits`.
+The first native build hit a transient launcher cache lock held by another port; no job was killed,
+the lock was verified free with `fuser`, and the re-issue compiled in game. `E2E_TMP` and all path
+exports came from `launcher-game.sh env`, never `/tmp`. The manifest, README and crate doc were
+edited before the final build; the later notes/VALIDATION/CONTENT edits are not packed and the gate
+still reports `package matches the tree`. R9 holds (SDK path dep only, no `[workspace]`, no packed
+lock); no local type or variant is named `Block`/`Item`, so neither `fits` run false-failed.
+
+## Slice 24 — the night vision module (0.2.23, forwarded to AdLf-PC)
+
+Pin `0a875da91dbb0fdcb7ba8c42c11341aa229af51a` / `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`;
+MIT, ours on `main` → **Update 0.2.23**. Artefact `f799314`:
+`createNightvisionModule()` = `PotionEffectModule.create("night_vision", 0, BUFF_NIGHTVISION,
+NIGHTVISION_RFPERTICK.get())`, `nightvisionRFPerTick = 0.001`, `mobsPowerMultiplier = 2.0`.
+
+| # | Step | Command | Result |
+|---:|---|---|---|
+| 1 | red, unit | three new rules written first, `cargo test --offline` | **FAILED. 201 passed; 3 failed**, `left: None/right: Some((0, 0.001))`, `left: 0/right: 6`, three ids vs four (`slice24-red.log`) |
+| 2 | green, unit | `cargo test --offline` | **204 passed; 0 failed** (`sdk-test.log`, copied from `slice24-green.log` after the final build) |
+| 3 | fmt + clippy | `cargo fmt --check`, `cargo clippy --all-targets --offline -- -D warnings` | clean, 0 warnings (`sdk-clippy.log`, from `slice24-lint.log`) |
+| 4 | build ×2 | `rm -f Cargo.lock && cargo horizon-mod build`, twice, copied from `target/horizon-mod/` to the port root | `cmp` identical; **283,833 B**, sha `374618eecf654e7f6b8ee1b40d20948a68b8207cd98d222a0f55cc3a14aa7429`, 364 entries, no `Cargo.lock` (`slice24-build-{a,b}.sha`) |
+| 5 | check | `cargo horizon-mod check rftoolsutility.hmod` | `rftoolsutility 0.2.23 (native-mod, format native-1/0a875da…/e59da909…, for 26.3)`, **CHECK_EXIT:0** (`slice24-check-fits.log`) |
+| 6 | fits the pin | `fits … --build 0a875da91dbb0fdcb7ba8c42c11341aa229af51a` | `0a875da  made for`, **PIN_FITS_EXIT:0** (same log) |
+| 7 | fits another build | `fits … --build 0b14f8acfd97fa2c750e42795249dcc981178ca4` | `0b14f8a  fits`, **OTHER_FITS_EXIT:0** (same log) |
+| 8 | gate | `verify-sdk-package.py rftoolsutility` | **1/1** (package matches the tree, R9, 204 tests, 0 warnings, skills gate; `slice24-package-gate-final.log`) |
+| 9 | native build | `launcher-game.sh build rftoolsutility` | `Compiling rftoolsutility (1 of 1)`, `native-0a875da-85fab9fd784c` (`slice24-native-build.log`); no stale `rftoolsutility` tag among the launcher's five `native-*` tags |
+| 10 | in game, PASS | `build-slot.sh run --step e2e -- bash ports/rftoolsutility/tools/e2e-environmental5.sh` | **PASS**, `EXIT:0` — EN5-0–EN5-6 (`e2e-slice24-environmental5.log`): recomputed `rf=110` (not the four-module 98), fourth id `minecraft:night_vision@0`, real buffer drop 66x110 |
+| 11 | in game, control | `CONTROL=1` (the unmodded Nightly) | **FAIL: ctl place … refused three times**, `EXIT:1` (`e2e-slice24-environmental5-control.log`) |
+| 12 | in game, c/f | `SELFTEST=1` (`SELFTEST_AT=environmental5`) | **FAIL: SELFTEST environmental5: the powered night vision module read minecraft:night_vision@0, expected the amplifier inverted**, `EXIT:1` (`e2e-slice24-environmental5-selftest.log`) |
+| 13 | no regression | the same game, `e2e-environmental{,2,3,4}.sh` | each **PASS**, `EXIT:0` (`e2e-slice24-environmental{,2,3,4}-regression.log`) |
+| 14 | log gate | `check-e2e-logs.py rftoolsutility-e2e --strict` | `logs=145 ok=145 missing-exit=0 bad-exit=0` |
+| 15 | skills | `check-skills.py --notes ports/rftoolsutility` | `Skills line present`, `SKILLS GATE: PASS` |
+
+**Traps handled:** the task message's "five values = 49 → 98" was the four-module figure from
+slice 23; recomputed from `nightvisionRFPerTick = 0.001` and the verified per-module truncation,
+five modules cost 9+28+6+6+6 = 55, doubled to 110, and the game measured `rf=110` with a 66x110
+buffer drop. The forwarded runner's cwd is the port directory (an initial `cd ports/rftoolsutility`
+died); all later Rust steps ran without it. The forwarded runner overwrites `sdk-test.log` on
+pull-back (85 tests), so the final green/lint logs were copied in under the canonical names after
+the last forwarded run. `cargo horizon-mod build` writes into `target/horizon-mod/`; each build was
+copied to the port root before `check`/`fits`. `E2E_TMP`, `SOCK` and every path export came from
+`launcher-game.sh env`, never `/tmp`. The manifest, README and crate doc were edited before the
+final build; notes/VALIDATION/CONTENT edits are after it and the gate still reports
+`package matches the tree`. R9 holds; no local `Block`/`Item` variant exists, so both `fits` runs
+printed their required lines with full 40-hex shas.
+
+## Slice 25 — the luck module (0.2.24, forwarded to AdLf-PC)
+
+Pin `0a875da91dbb0fdcb7ba8c42c11341aa229af51a` / `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`;
+MIT, ours on `main` → **Update 0.2.24**. Artefact `f799314`:
+`createLuckModule()` = `PotionEffectModule.create("luck", 0, BUFF_LUCK, LUCK_RFPERTICK.get())`,
+`luckRFPerTick = 0.002`, `mobsPowerMultiplier = 2.0`. Gate: `minecraft:luck` is a vanilla mob
+effect in the pin's `EFFECTS` (`potions.rs:72`) and resolves through `Registrar::effect_key`
+(`gate-environmental6-luck-effect-key.log`); the buff half stays `blocked(no-player-buff-oracle)`.
+
+| # | Step | Command | Result |
+|---:|---|---|---|
+| 0 | gate | artefact + SDK grep | **not blocked** — `minecraft:luck` resolves; evidence `gate-environmental6-luck-effect-key.log` |
+| 1 | red, unit | three new rules written first, `cargo test --offline` | **FAILED. 204 passed; 3 failed**, `left: None/right: Some((0, 0.002))`, `left: 0/right: 12`, four ids vs five (`slice25-red.log`) |
+| 2 | green, unit | `cargo test --offline` | **207 passed; 0 failed** (`sdk-test.log`, copied from `slice25-green.log` after the final forwarded run) |
+| 3 | fmt + clippy | `cargo fmt --check`, `cargo clippy --all-targets --offline -- -D warnings` | clean, 0 warnings (`sdk-clippy.log`, from `slice25-lint.log`) |
+| 4 | build ×2 | `rm -f Cargo.lock && cargo horizon-mod build`, twice, copied from `target/horizon-mod/` to the port root | `cmp` identical; **286,301 B**, sha `2f51b4c50f71037e6170c770c7840f8ea16b6000feb925582dcd127945330cd1`, 370 entries, no `Cargo.lock` (`slice25-build-{a,b}.sha`) |
+| 5 | check | `cargo horizon-mod check rftoolsutility.hmod` | `rftoolsutility 0.2.24 (native-mod, format native-1/0a875da…/e59da909…, for 26.3)`, **CHECK_EXIT:0** (`slice25-check-fits.log`) |
+| 6 | fits the pin | `fits … --build 0a875da91dbb0fdcb7ba8c42c11341aa229af51a` | `0a875da  made for`, **PIN_FITS_EXIT:0** (same log) |
+| 7 | fits another build | `fits … --build 0b14f8acfd97fa2c750e42795249dcc981178ca4` | `0b14f8a  fits`, **OTHER_FITS_EXIT:0** (same log) |
+| 8 | gate | `verify-sdk-package.py rftoolsutility` | **1/1** (package matches the tree, R9, 207 tests, 0 warnings, skills gate; `slice25-package-gate-final.log`) |
+| 9 | native build | `launcher-game.sh build rftoolsutility` | `Compiling rftoolsutility (1 of 1)`, `native-0a875da-500eb9be1e71` (`slice25-native-build.log`); the stale 0.2.23 tag `native-0a875da-85fab9fd784c` was removed first |
+| 10 | in game, PASS | `build-slot.sh run --step e2e -- bash ports/rftoolsutility/tools/e2e-environmental6.sh` | **PASS**, `EXIT:0` — EN6-0–EN6-7 (`e2e-slice25-environmental6.log`): recomputed `rf=134` (not the five-module 110), fifth id `minecraft:luck@0`, real buffer drop 65x134 |
+| 11 | in game, control | `CONTROL=1` (the unmodded Nightly) | **FAIL: ctl place … refused three times**, `EXIT:1` (`e2e-slice25-environmental6-control.log`) |
+| 12 | in game, c/f | `SELFTEST=1` (`SELFTEST_AT=environmental6`) | **FAIL: SELFTEST environmental6: the powered luck module read minecraft:luck@0, expected the amplifier inverted**, `EXIT:1` (`e2e-slice25-environmental6-selftest.log`) |
+| 13 | no regression | the same game, `e2e-environmental{,2,3,4,5}.sh` | each **PASS**, `EXIT:0` (`e2e-slice25-environmental{,2,3,4,5}-regression.log`) |
+| 14 | log gate | `check-e2e-logs.py rftoolsutility-e2e --strict` | `logs=153 ok=153 missing-exit=0 bad-exit=0` |
+| 15 | skills | `check-skills.py --notes ports/rftoolsutility` | `Skills line present`, `SKILLS GATE: PASS` |
+
+**Traps handled:** the brief's 134 was a proposal; recomputed from `luckRFPerTick = 0.002` and the
+verified per-module truncation, six modules cost 9+28+6+6+6+12 = 67, doubled to 134, and the game
+measured `rf=134` with a 65x134 buffer drop. The forwarded runner's cwd is the port directory;
+every Rust step ran with port-relative commands. The forwarded pull-back clobbered `sdk-test.log`/
+`sdk-clippy.log` with the far box's 85-test copies, so the final green/lint logs were copied in
+under the canonical names after the last forwarded run. `cargo horizon-mod build` writes into
+`target/horizon-mod/`; each build was copied to the port root before `check`/`fits`. A stale
+rftoolsutility 0.2.23 native tag was removed before the native build. Both `fits` runs used full
+40-hex shas. `E2E_TMP`, `SOCK` and every path export came from `launcher-game.sh env`, never `/tmp`.
+The manifest, README and crate doc were edited before the final build; notes/VALIDATION/CONTENT
+edits are after it and the gate still reports `package matches the tree`. R9 holds; no local
+`Block`/`Item` variant exists, so both `fits` runs printed their required lines.
+
+## Slice 26 — the water breathing module (0.2.25, forwarded to AdLf-PC)
+
+Pin `0a875da91dbb0fdcb7ba8c42c11341aa229af51a` / `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`;
+MIT, ours on `main` → **Update 0.2.25**. Artefact `f799314`:
+`createWaterbreathingModule()` = `PotionEffectModule.create("water_breathing", 0,
+BUFF_WATERBREATHING, WATERBREATHING_RFPERTICK.get())`, the config key spelled
+`watherBreathingRFPerTick` with default 0.001, `mobsPowerMultiplier = 2.0`. Gate:
+`minecraft:water_breathing` is a vanilla mob effect in the pin's `EFFECTS` (`potions.rs:54`) and a
+registered potion (`:248`), resolving through `Registrar::effect_key`
+(`gate-environmental7-waterbreathing-effect-key.log`); the buff half stays
+`blocked(no-player-buff-oracle)`.
+
+| # | Step | Command | Result |
+|---:|---|---|---|
+| 0 | gate | artefact + SDK grep | **not blocked** — `minecraft:water_breathing` resolves; evidence `gate-environmental7-waterbreathing-effect-key.log` |
+| 1 | red, unit | three new rules written first, `cargo test --offline` | **FAILED. 207 passed; 3 failed**, `left: None/right: Some((0, 0.001))`, `left: 0/right: 6`, five ids vs six (`slice26-red.log`) |
+| 2 | green, unit | `cargo test --offline` | **210 passed; 0 failed** (`sdk-test.log`, copied from `slice26-green.log` after the final forwarded run) |
+| 3 | fmt + clippy | `cargo fmt --check`, `cargo clippy --all-targets --offline -- -D warnings` | clean, 0 warnings (`sdk-clippy.log`, from `slice26-lint.log`; one long test signature wrapped as rustfmt asked) |
+| 4 | build ×2 | `rm -f Cargo.lock && cargo horizon-mod build`, twice, copied from `target/horizon-mod/` to the port root | `cmp` identical; **289,142 B**, sha `11c7d4fc37a81579df17afa33a2ebc09c3638af6eb902d1e5b95eb7143d881ed`, 376 entries, no `Cargo.lock` (`slice26-build-{a,b}.sha`) |
+| 5 | check | `cargo horizon-mod check rftoolsutility.hmod` | `rftoolsutility 0.2.25 (native-mod, format native-1/0a875da…/e59da909…, for 26.3)`, **CHECK_EXIT:0** (`slice26-check-fits.log`) |
+| 6 | fits the pin | `fits … --build 0a875da91dbb0fdcb7ba8c42c11341aa229af51a` | `0a875da  made for`, **PIN_FITS_EXIT:0** (same log) |
+| 7 | fits another build | `fits … --build 0b14f8acfd97fa2c750e42795249dcc981178ca4` | `0b14f8a  fits`, **OTHER_FITS_EXIT:0** (same log) |
+| 8 | gate | `verify-sdk-package.py rftoolsutility` | **1/1** (package matches the tree, R9, 210 tests, 0 warnings, skills gate; `slice26-package-gate-final.log`) |
+| 9 | native build | `launcher-game.sh build rftoolsutility` | `Compiling rftoolsutility (1 of 1)`, `native-0a875da-df396226c056` (`slice26-native-build.log`); the stale 0.2.24 tag `native-0a875da-500eb9be1e71` was removed first |
+| 10 | in game, PASS | `build-slot.sh run --step e2e -- bash ports/rftoolsutility/tools/e2e-environmental7.sh` | **PASS**, `EXIT:0` — EN7-0–EN7-8 (`e2e-slice26-environmental7.log`): recomputed `rf=146` (not the brief's stale 122), sixth id `minecraft:water_breathing@0`, real buffer drop 66x146 |
+| 11 | in game, control | `CONTROL=1` (the unmodded Nightly) | **FAIL: ctl place … refused three times**, `EXIT:1` (`e2e-slice26-environmental7-control.log`) |
+| 12 | in game, c/f | `SELFTEST=1` (`SELFTEST_AT=environmental7`) | **FAIL: SELFTEST environmental7: the powered water breathing module read minecraft:water_breathing@0, expected the amplifier inverted**, `EXIT:1` (`e2e-slice26-environmental7-selftest.log`) |
+| 13 | no regression | the same game, `e2e-environmental{,2,3,4,5,6}.sh` | each **PASS**, `EXIT:0` (`e2e-slice26-environmental{,2,3,4,5,6}-regression.log`) |
+| 14 | log gate | `check-e2e-logs.py rftoolsutility-e2e --strict` | `logs=162 ok=162 missing-exit=0 bad-exit=0` |
+| 15 | skills | `check-skills.py --notes ports/rftoolsutility` | `Skills line present`, `SKILLS GATE: PASS` |
+
+**Traps handled:** the brief's `rf=122` was stale; recomputed from `watherBreathingRFPerTick =
+0.001` and the verified per-module truncation, seven modules cost 9+28+6+6+6+12+6 = 73, doubled
+to 146, and the game measured `rf=146` with a 66x146 buffer drop. The forwarded runner's cwd is the
+port directory; every Rust step ran with port-relative commands. The forwarded pull-back overwrote
+`sdk-test.log`/`sdk-clippy.log`, so the final green/lint logs were copied in under the canonical
+names after the last forwarded run. `cargo horizon-mod build` writes into `target/horizon-mod/`;
+each build was copied to the port root before `check`/`fits`. A stale rftoolsutility 0.2.24 native
+tag was removed before the native build. Both `fits` runs used full 40-hex shas. `E2E_TMP`, `SOCK`
+and every path export came from `launcher-game.sh env`, never `/tmp`. The manifest, README and crate
+doc were edited before the final build; notes/VALIDATION/CONTENT edits are after it and the gate
+still reports `package matches the tree`. R9 holds; no local `Block`/`Item` variant exists, so both
+`fits` runs printed their required lines.
+
+## Slice 27 — the poison module (2026-11-25, pin `0a875da`, package 0.2.26)
+
+All Rust ladder steps went through `build-slot.sh run --job W1-rftoolsutility --port
+ports/rftoolsutility --step test|lint|build|check`, each printing `build-slot: forwarding … to the
+remote runner` (hostname `AdLf-PC`); `BUILD_LOCAL=1` was never set. The launcher native build
+and the game legs ran locally in `--step native`/`--step e2e` leases. No lease was backgrounded
+and no turn ended with a shell outstanding. Logs:
+`../_shared/evidence/rftoolsutility/{slice27-red,slice27-green-final,slice27-lint-final,
+slice27-build-a,slice27-build-b,slice27-check-fits,slice27-package-gate}.log` and
+`../_shared/evidence/rftoolsutility-e2e/e2e-slice27-environmental8*.log` +
+`slice27-native-build.log`.
+
+| # | check | command | result |
+|---|---|---|---|
+| 1 | gate | artefact + effect-key + flag read before any edit | `minecraft:poison` resolves (`potions.rs:60/261`); `poisonAvailable` decided from the artefact (baked functional); **not blocked** (`gate-environmental8-poison-effect-key.log`) |
+| 2 | red, unit | three poison rules stubbed by missing table arms, `cargo test --offline poison` | **FAILED. 0 passed; 3 failed; 210 filtered out** (`slice27-red.log`) |
+| 3 | green | `cargo test --offline` | **213 passed; 0 failed** (`slice27-green-final.log`, `sdk-test.log` regenerated after the final build) |
+| 4 | fmt + clippy | `cargo fmt --check`, `cargo clippy --all-targets --offline -- -D warnings` | clean, 0 warnings (`slice27-lint-final.log`, `sdk-clippy.log`) |
+| 5 | package ×2 | `rm -f Cargo.lock && cargo horizon-mod build`, twice | `cmp` identical; **292,241 B**, SHA-256 `bf7044a1…39186`, 382 entries, no `Cargo.lock` (`slice27-build-{a,b}.log`, `.hmod`) |
+| 6 | registry check | `cargo horizon-mod check rftoolsutility.hmod` | `rftoolsutility 0.2.26 (native-mod, format native-1/0a875da…/e59da909…, for 26.3)`, **CHECK_EXIT:0** (`slice27-check-fits.log`) |
+| 7 | fits the pin | `cargo horizon-mod fits … --build 0a875da91dbb0fdcb7ba8c42c11341aa229af51a` | `0a875da  made for`, **FITS_EXIT:0** (full 40-hex sha) |
+| 8 | fits another build | `cargo horizon-mod fits … --build 0b14f8acfd97fa2c750e42795249dcc981178ca4` | `0b14f8a  fits`, **FITS_OTHER_EXIT:0** (full 40-hex sha) |
+| 9 | gate | `python3 ports/tools/verify-sdk-package.py rftoolsutility` | **1/1** (package matches the tree, R9, 213 tests, 0 warnings; `slice27-package-gate.log`) |
+| 10 | native build | `launcher-game.sh build rftoolsutility` (stale `native-0a875da-7f3f4af3c5c3` removed first) | `Compiling rftoolsutility (1 of 1)`, `native-0a875da-bbbdbc6ddd69` (`slice27-native-build.log`) |
+| 11 | in game, PASS | `build-slot.sh run --step e2e -- bash ports/rftoolsutility/tools/e2e-environmental8.sh` | **PASS**, `EXIT:0` — EN8-0–EN8-9 (`e2e-slice27-environmental8.log`): `minecraft:poison@1` as a seventh distinct id, `rf=378` and a 67×378 FE drop |
+| 12 | in game, control | `CONTROL=1` (the unmodded Nightly) | **FAIL: ctl place rftoolsutility:environmental_controller … refused three times**, `EXIT:1` (`e2e-slice27-environmental8-control.log`) |
+| 13 | in game, c/f | `SELFTEST=1 SELFTEST_AT=environmental8` | **FAIL: SELFTEST environmental8: the powered poison module read minecraft:poison@1, expected the amplifier inverted**, `EXIT:1` (`e2e-slice27-environmental8-selftest.log`) |
+| 14 | no regression | the same game, the seven earlier environmental scripts | each **PASS**, `EXIT:0` — EN0–EN7 (`slice27-environmental{,2,3,4,5,6,7}-regression.log`) |
+| 15 | log gate | `check-e2e-logs.py rftoolsutility-e2e --strict` | **logs=165 ok=165 missing-exit=0 bad-exit=0** (`EXIT:0`) |
+
+**The installable-rate finding:** the artefact's `ENV_MODULES` is 7, so the proposal's eight-module
+`rf=396` is arithmetic only; the leg substitutes poison for the weaker regeneration module,
+keeps regeneration+ at amplifier 2, and measures `rf=378` with seven distinct ids. The first run
+failed (`EXIT:1`) because 17,536 FE drained to 114 at 378 FE/tick before the drop window; the leg
+now recharges to 100,000 FE before the measurement, with no assertion weakened. All commands,
+replies and the nonce-pinned transcript are in the slice-27 `notes.md` section.
+
+## Slice 28 — the glowing module (2026-11-25, pin `0a875da`, package 0.2.27)
+
+Gate evidence: `../_shared/evidence/rftoolsutility/gate-environmental9-glowing-effect-key.log`.
+The brief's `strength` proposal has **no artefact referent** (`create*Module()` at `f799314` has
+no strength method); the honest eighth distinct id is `createGlowingModule()` /
+`minecraft:glowing` at amplifier 0 and 0.001 FE/tick/volume, with **no availability flag**.
+`minecraft:glowing` resolves through `Registrar::effect_key` at this pin (a non-instant effect in
+`potions.rs:70`), so the readout is fail-capable. `BUFF_GLOWING` stays
+`blocked(no-player-buff-oracle)` (0 SDK hits, re-checked).
+
+| # | gate | command / input | result |
+|---:|---|---|---|
+| 0 | artefact gate | read every `create*Module()` at `f799314`, the pin's `EFFECTS`, `chat.rs:571`, SDK `effects.rs:128` | **not blocked**; strength withdrawn, glowing chosen; no flag invented |
+| 1 | RED | `build-slot.sh run --step test -- cargo test --offline` with three new runtime tests | **FAILED. 213 passed; 3 failed** — `None` vs `Some((0, 0.001))`, `0` vs `6`, the seven-id list without glowing (`slice28-red.log`) |
+| 2 | GREEN | the same lease command after the minimal runtime+glue+content change | **216 passed; 0 failed** (`slice28-green.log` → `sdk-test.log`) |
+| 3 | hand-back | `cargo fmt --check && cargo clippy --all-targets --offline -- -D warnings` | **0 warnings, 0 errors** (`slice28-lint-final.log` → `sdk-clippy.log`) |
+| 4 | two builds | `rm -f Cargo.lock` before each `cargo horizon-mod build` | `cmp`-identical, SHA-256 `8e1a715a…2525`, 294,961 B, 388 entries, **no `Cargo.lock`** (`slice28-build-{a,b}.log`, `.sha`) |
+| 5 | package check | `cargo horizon-mod check rftoolsutility.hmod` | `rftoolsutility 0.2.27 (native-mod, format native-1/0a875da…/e59da909…, for 26.3)` (`slice28-check-fits.log`) |
+| 6 | two fits | `cargo horizon-mod fits … --build <full 40-hex>` twice | `0a875da made for` and `0b14f8a fits` (`slice28-fits.log`) |
+| 7 | package gate | `python3 ports/tools/verify-sdk-package.py rftoolsutility` | **1/1** — package matches the tree, R9, 216 tests, 0 warnings, skills gate (`slice28-package-gate-final.log`) |
+| 8 | in game, PASS | `build-slot.sh run --step e2e -- bash ports/rftoolsutility/tools/e2e-environmental9.sh` | **PASS**, `EXIT:0` — EN9-0–EN9-4: `minecraft:glowing@0` as the eighth distinct id, `rf=140` and a 65×140 FE drop, `rf=378` restored (`e2e-slice28-environmental9.log`) |
+| 9 | in game, control | `CONTROL=1` (the unmodded Nightly) | **FAIL: ctl place rftoolsutility:environmental_controller … refused three times**, `EXIT:1` (`e2e-slice28-environmental9-control.log`) |
+| 10 | in game, c/f | `SELFTEST=1 SELFTEST_AT=environmental9` | **FAIL: SELFTEST environmental9: the powered glowing module read minecraft:glowing@0, expected the amplifier inverted**, `EXIT:1` (`e2e-slice28-environmental9-selftest.log`) |
+| 11 | no regression | the same game, all eight earlier environmental scripts | each **PASS**, `EXIT:0` (`slice28-environmental{,2,3,4,5,6,7,8}-regression.log`) |
+| 12 | log gate | `check-e2e-logs.py rftoolsutility-e2e --strict` | **logs=168 ok=168 missing-exit=0 bad-exit=0** (`EXIT:0`, `slice28-e2e-log-gate.log`) |
+
+**The installable-rate finding:** the nine-module sum `9+28+6+6+6+12+6+125+6 = 204`, doubled to
+`rf=408`, is pure arithmetic only — the artefact's `ENV_MODULES` is 7. The leg measures the
+achievable configurations: the slice-27 baseline `rf=378` (seven ids), glowing replacing poison
+`rf=140` (seven ids, glowing first, poison gone), then `rf=378` restored. All Rust ladder steps
+printed `build-slot: forwarding … to the remote runner` (hostname `AdLf-PC`); no `BUILD_LOCAL=1`,
+no backgrounded lease, no turn ended with a shell outstanding. All commands, replies and the
+nonce-pinned transcript are in the slice-28 `notes.md` section.

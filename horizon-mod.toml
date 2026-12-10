@@ -1,6 +1,6 @@
 id = "rftoolsutility"
 name = "RFTools Utility"
-version = "0.2.20"
+version = "0.2.30"
 description = """A port of RFTools Utility for Horizon: the tank, a 32,000 mB fluid tank that holds
 one fluid at a time, takes and gives a bucket on a right click, exposes the fluid
 capability on every face and shows its fill level through the jar's own nine textures;
@@ -37,10 +37,20 @@ side only, with a loop-guarded neighbour-change nudge so a run of wires carries 
 straight line, its input side written by `/rftoolsutility wire-set` in place of the GUI;
 and the environmental controller, a 500,000 FE machine with a 20,000/tick input, seven module
 slots and a server tick that reads the area's living entities and applies its modules' effects
-for the artefact's volume-scaled FE/tick (at least 5). The regeneration and regeneration+ modules
-carry `minecraft:regeneration` at amplifiers 0 and 2 — the stronger amplifier wins and each module
-contributes its own 0.0015/0.0045 FE per tick per volume unit — with `/rftoolsutility environmental`
-reading the player's own active effect back from the game.
+for the artefact's volume-scaled FE/tick (at least 5). Regeneration and regeneration+ carry
+`minecraft:regeneration` at amplifiers 0 and 2 (the stronger wins) for 0.0015/0.0045 FE per tick
+per volume unit; the haste module carries a distinct `minecraft:haste` at amplifier 0 for 0.001;
+the speed module a third distinct `minecraft:speed` at amplifier 0 for 0.001, the night vision
+module a fourth distinct `minecraft:night_vision` at amplifier 0 for 0.001, the luck module a
+fifth distinct `minecraft:luck` at amplifier 0 for 0.002, the water breathing module a sixth
+distinct `minecraft:water_breathing` at amplifier 0 for 0.001, the poison module a seventh
+distinct `minecraft:poison` at amplifier 1 for 0.02, the glowing module an eighth distinct
+`minecraft:glowing` at amplifier 0 for 0.001, and the blindness module a ninth distinct
+`minecraft:blindness` at amplifier 0 for 0.01, and the saturation module a tenth distinct
+`minecraft:saturation` at amplifier 0 for 0.001, so ten ids/amplifiers are carried and seven fit
+in the artefact's slots at once.
+`/rftoolsutility environmental` reads the player's own full effect list
+(`effects=id@amp,…`) back from the game.
 The display-only digit is not ported: upstream has no redstone output, only a client
 sprite renderer."""
 authors = ["McJty", "Horizon native mod contributors"]
@@ -58,5 +68,5 @@ capabilities = ["registries"]
 
 [native]
 game = "26.3"
-horizon = "0a875da91dbb0fdcb7ba8c42c11341aa229af51a"
+horizon = "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

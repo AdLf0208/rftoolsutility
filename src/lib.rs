@@ -30,12 +30,17 @@
 //! data; `/rftoolsutility wire-set` replaces the GUI that set the jar's `logic_facing`.
 //! [`EnvironmentalPart`] is the environmental controller: a 500,000 FE block entity with seven
 //! module slots whose server tick reads the living entities in its radius/y-area and applies its
-//! modules' `minecraft:regeneration` effects every 180 ticks, at the artefact's volume-scaled
-//! FE/tick. The regeneration and regeneration+ modules name the same potion at amplifiers 0 and 2;
-//! the stronger one wins, and each contributes its own cost. `/rftoolsutility environmental` reads
-//! the player's own effect back from
-//! the game's own effect store; `environmental-set` and `buffer` replace the GUI. The client-only
-//! `EnvironmentalRenderer` is dropped as a standing deviation.
+//! modules' effects every 180 ticks, at the artefact's volume-scaled FE/tick. Regeneration and
+//! regeneration+ name `minecraft:regeneration` at amplifiers 0 and 2 (the stronger wins, each pays
+//! its own cost); the slice-22 haste module names a distinct `minecraft:haste` at amplifier 0,
+//! the slice-23 speed module a distinct `minecraft:speed` at amplifier 0, the slice-24 night
+//! vision module a distinct `minecraft:night_vision` at amplifier 0, the slice-25 luck module a
+//! distinct `minecraft:luck` at amplifier 0, the slice-26 water breathing module a distinct
+//! `minecraft:water_breathing` at amplifier 0, and the slice-27 poison module a distinct
+//! `minecraft:poison` at amplifier 1, so seven ids/amplifiers coexist.
+//! `/rftoolsutility environmental` reads the player's full effect list
+//! from the game's own effect store; `environmental-set` and `buffer` replace the GUI. The
+//! client-only `EnvironmentalRenderer` is dropped as a standing deviation.
 //! (The display-only `digit` is not ported: upstream's whole behaviour is a client renderer, with
 //! no redstone output for a fail-capable lamp assertion.) The `/rftoolsutility …` commands serve
 //! the harness, because upstream's controls are its GUIs.
@@ -74,8 +79,8 @@ use runtime::{
     check_output, clamped, counter_signal, counter_tick as run_counter_tick,
     environmental_affected, environmental_default_maxy, environmental_default_miny,
     environmental_default_mode, environmental_default_radius, environmental_due,
-    environmental_in_area, environmental_module_total, environmental_rf_needed,
-    environmental_strongest_amplifier, environmental_volume, fill_level, format_channels, in_beam,
+    environmental_effects, environmental_in_area, environmental_module_total,
+    environmental_rf_needed, environmental_volume, fill_level, format_channels, in_beam,
     invchecker_countdown, invchecker_due, invchecker_signal, logic_cell, logic_neighbours,
     logic_output, parse_channels, placements, plan, receiver_output, receiver_ready, recipe_for,
     result_range, rising_edge, sensor_due, sensor_front, sensor_sees, sensor_signal,
@@ -497,6 +502,40 @@ const ENV_REGEN_MODULE: &str = "rftoolsutility:regeneration_module";
 /// Slice 21: `EnvironmentalControllerItem.createRegenerationPlusModule()` — the same
 /// `minecraft:regeneration` potion as the first module, amplifier 2, its own 0.0045 FE/tick cost.
 const ENV_PLUS_MODULE: &str = "rftoolsutility:regenerationplus_module";
+/// Slice 22: `EnvironmentalControllerItem.createHasteModule()` — the distinct
+/// `minecraft:haste` potion at amplifier 0 and 0.001 FE/tick/volume.
+const ENV_HASTE_MODULE: &str = "rftoolsutility:haste_module";
+/// Slice 23: `EnvironmentalControllerItem.createSpeedModule()` — the distinct
+/// `minecraft:speed` potion at amplifier 0 and 0.001 FE/tick/volume.
+const ENV_SPEED_MODULE: &str = "rftoolsutility:speed_module";
+/// Slice 24: `EnvironmentalControllerItem.createNightvisionModule()` — the distinct
+/// `minecraft:night_vision` potion at amplifier 0 and 0.001 FE/tick/volume.
+const ENV_NIGHTVISION_MODULE: &str = "rftoolsutility:nightvision_module";
+/// Slice 25: `EnvironmentalControllerItem.createLuckModule()` — the distinct
+/// `minecraft:luck` potion at amplifier 0 and 0.002 FE/tick/volume.
+const ENV_LUCK_MODULE: &str = "rftoolsutility:luck_module";
+/// Slice 26: `EnvironmentalControllerItem.createWaterbreathingModule()` — the distinct
+/// `minecraft:water_breathing` potion at amplifier 0 and 0.001 FE/tick/volume.
+const ENV_WATERBREATHING_MODULE: &str = "rftoolsutility:waterbreathing_module";
+/// Slice 27: `EnvironmentalControllerItem.createPoisonModule()` — the distinct
+/// `minecraft:poison` potion at amplifier 1 and 0.02 FE/tick/volume. The artefact's
+/// `poisonAvailable` config flag (default false) gates players; the pin has no mod-config
+/// surface, so the port bakes the module's functional state (poison applies to players).
+const ENV_POISON_MODULE: &str = "rftoolsutility:poison_module";
+/// Slice 28: `EnvironmentalControllerItem.createGlowingModule()` — the distinct
+/// `minecraft:glowing` potion at amplifier 0 and 0.001 FE/tick/volume. The artefact passes no
+/// availability flag; the buff half (`BUFF_GLOWING`) stays `blocked(no-player-buff-oracle)`.
+const ENV_GLOWING_MODULE: &str = "rftoolsutility:glowing_module";
+/// Slice 29: `EnvironmentalControllerItem.createBlindnessModule()` — the distinct
+/// `minecraft:blindness` potion at amplifier 0 and 0.01 FE/tick/volume. The artefact passes an
+/// availability flag; the pin has no mod-config surface, so the functional state is baked
+/// (blindness applies to players), as for poison.
+const ENV_BLINDNESS_MODULE: &str = "rftoolsutility:blindness_module";
+/// Slice 30: `EnvironmentalControllerItem.createSaturationModule()` — the distinct
+/// `minecraft:saturation` potion at amplifier 0 and 0.001 FE/tick/volume. The artefact passes
+/// no availability flag. At this pin saturation is registered `instant = true`, but the mod-API
+/// add path stores the instance at the module's duration, so it persists in `effects=`.
+const ENV_SATURATION_MODULE: &str = "rftoolsutility:saturation_module";
 /// The saved `EnvironmentalData` fields and the tick state the jar keeps beside the energy and
 /// items (`EnvironmentalControllerTileEntity.saveAdditional`): radius, bounds, mode, the player
 /// blacklist/whitelist, its `active` flag, the power timeout and the module's own cadence.
@@ -513,6 +552,29 @@ const KEY_ENV_MODULE_ACTIVE: &str = "envModuleActive";
 /// `Registrar::effect_key("minecraft:regeneration")`, requested once at registration: the
 /// resolved registry slot every `ActiveEffect` the module applies carries.
 static ENV_EFFECT_KEY: OnceLock<EffectKey> = OnceLock::new();
+/// Slice 22: the resolved registry slot for the haste module's distinct `minecraft:haste` potion.
+static ENV_HASTE_EFFECT_KEY: OnceLock<EffectKey> = OnceLock::new();
+/// Slice 23: the resolved registry slot for the speed module's distinct `minecraft:speed` potion.
+static ENV_SPEED_EFFECT_KEY: OnceLock<EffectKey> = OnceLock::new();
+/// Slice 24: the resolved registry slot for the night vision module's distinct
+/// `minecraft:night_vision` potion.
+static ENV_NIGHTVISION_EFFECT_KEY: OnceLock<EffectKey> = OnceLock::new();
+/// Slice 25: the resolved registry slot for the luck module's distinct `minecraft:luck` potion.
+static ENV_LUCK_EFFECT_KEY: OnceLock<EffectKey> = OnceLock::new();
+/// Slice 26: the resolved registry slot for the water breathing module's distinct
+/// `minecraft:water_breathing` potion.
+static ENV_WATERBREATHING_EFFECT_KEY: OnceLock<EffectKey> = OnceLock::new();
+/// Slice 27: the resolved registry slot for the poison module's distinct `minecraft:poison` potion.
+static ENV_POISON_EFFECT_KEY: OnceLock<EffectKey> = OnceLock::new();
+/// Slice 28: the resolved registry slot for the glowing module's distinct
+/// `minecraft:glowing` potion (a non-instant vanilla effect, so it persists in `effects=`).
+static ENV_GLOWING_EFFECT_KEY: OnceLock<EffectKey> = OnceLock::new();
+/// Slice 29: the resolved registry slot for the blindness module's distinct `minecraft:blindness`
+/// potion (a non-instant vanilla effect at this pin, `fx(14, "blindness", …)`).
+static ENV_BLINDNESS_EFFECT_KEY: OnceLock<EffectKey> = OnceLock::new();
+/// Slice 30: the resolved registry slot for the saturation module's distinct
+/// `minecraft:saturation` potion (`fx(22, "saturation", …)`, `instant = true` at this pin).
+static ENV_SATURATION_EFFECT_KEY: OnceLock<EffectKey> = OnceLock::new();
 
 /// One recipe the crafter was taught (`CrafterData.recipes[i]`): the engine recipe it names
 /// and, per grid cell, the item ids that cell accepts. Upstream keeps the ghost grid and asks
@@ -3906,7 +3968,8 @@ fn environmental_energy() -> ModEnergyBuffer {
 }
 
 /// The artefact's `getEnvironmentModules()`: one entry per installed module item, in slot order.
-/// The two carried modules are recognised; an unknown item in a module slot is inert, as it is
+/// The eight carried modules (regeneration, regeneration+, haste, speed, night vision, luck,
+/// water breathing, poison) are recognised; an unknown item in a module slot is inert, as it is
 /// upstream (a stack that is not an `EnvModuleProvider` is skipped). The returned strings are the
 /// runtime's module-table keys.
 fn environmental_module_ids(host: &dyn Host, slots: &[Option<ItemStack>]) -> Vec<&'static str> {
@@ -3919,6 +3982,24 @@ fn environmental_module_ids(host: &dyn Host, slots: &[Option<ItemStack>]) -> Vec
                 Some("regeneration")
             } else if id == ENV_PLUS_MODULE {
                 Some("regenerationplus")
+            } else if id == ENV_HASTE_MODULE {
+                Some("haste")
+            } else if id == ENV_SPEED_MODULE {
+                Some("speed")
+            } else if id == ENV_NIGHTVISION_MODULE {
+                Some("nightvision")
+            } else if id == ENV_LUCK_MODULE {
+                Some("luck")
+            } else if id == ENV_WATERBREATHING_MODULE {
+                Some("waterbreathing")
+            } else if id == ENV_POISON_MODULE {
+                Some("poison")
+            } else if id == ENV_GLOWING_MODULE {
+                Some("glowing")
+            } else if id == ENV_BLINDNESS_MODULE {
+                Some("blindness")
+            } else if id == ENV_SATURATION_MODULE {
+                Some("saturation")
             } else {
                 None
             }
@@ -4029,12 +4110,10 @@ fn environmental_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEven
     };
     let players = level.online_players(&*host).unwrap_or_default();
     let names = read_text(&event.entity.nbt, KEY_ENV_PLAYERS).unwrap_or_default();
-    let Some(key) = ENV_EFFECT_KEY.get().copied() else {
-        return;
-    };
-    // Both carried modules name the same potion; vanilla's addEffect keeps the stronger
-    // amplifier, so one deterministic ActiveEffect is applied per entity.
-    let amplifier = environmental_strongest_amplifier(&modules);
+    // Slices 22–25: one effect per distinct potion, at the strongest amplifier of the modules
+    // naming it. Regeneration and regeneration+ collapse to one effect; haste, speed, night
+    // vision and luck are four further distinct ones.
+    let effects = environmental_effects(&modules);
     for entity in entities {
         let Some(at) = entity.position(&*host) else {
             continue;
@@ -4056,16 +4135,40 @@ fn environmental_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEven
             continue;
         };
         // `new MobEffectInstance(potion, MAXTICKS * 3, amplifier, true, false)` — ambient, no
-        // particles, the icon shown (vanilla's sixth argument defaults to true).
-        let effect = ActiveEffect::new(
-            key,
-            ENVIRONMENTAL_EFFECT_DURATION,
-            amplifier,
-            true,
-            false,
-            true,
-        );
-        let _ = living.add_effect(host, &effect);
+        // particles, the icon shown (vanilla's sixth argument defaults to true). One call per
+        // distinct potion, so two ids/amplifiers coexist in the player's own effect store.
+        for (potion, amplifier) in &effects {
+            let Some(key) = env_effect_key(potion) else {
+                continue;
+            };
+            let effect = ActiveEffect::new(
+                key,
+                ENVIRONMENTAL_EFFECT_DURATION,
+                *amplifier,
+                true,
+                false,
+                true,
+            );
+            let _ = living.add_effect(host, &effect);
+        }
+    }
+}
+
+/// Slice 22: the resolved registry slot for a carried potion id, read from the two keys requested
+/// at registration. An id with no key (before resolution, or an unrecognised one) applies nothing.
+fn env_effect_key(potion: &str) -> Option<EffectKey> {
+    match potion {
+        "minecraft:regeneration" => ENV_EFFECT_KEY.get().copied(),
+        "minecraft:haste" => ENV_HASTE_EFFECT_KEY.get().copied(),
+        "minecraft:speed" => ENV_SPEED_EFFECT_KEY.get().copied(),
+        "minecraft:night_vision" => ENV_NIGHTVISION_EFFECT_KEY.get().copied(),
+        "minecraft:luck" => ENV_LUCK_EFFECT_KEY.get().copied(),
+        "minecraft:water_breathing" => ENV_WATERBREATHING_EFFECT_KEY.get().copied(),
+        "minecraft:poison" => ENV_POISON_EFFECT_KEY.get().copied(),
+        "minecraft:glowing" => ENV_GLOWING_EFFECT_KEY.get().copied(),
+        "minecraft:blindness" => ENV_BLINDNESS_EFFECT_KEY.get().copied(),
+        "minecraft:saturation" => ENV_SATURATION_EFFECT_KEY.get().copied(),
+        _ => None,
     }
 }
 
@@ -4078,9 +4181,23 @@ fn deactivate_environmental(nbt: &mut Compound) {
     write_int(nbt, KEY_ENV_TIMEOUT, 20);
 }
 
-/// What `/rftoolsutility environmental` prints. The player's effect is read straight from
-/// `LivingRef::effect` — the pin's `LivingEntity.getEffect` — so the assertion is on the game's
-/// own effect store, not on a mirror the port writes.
+/// Slice 22: the readout's `effects=` field, one `id@amplifier` per entry of the player's own
+/// `LivingRef::effects`, in the game store's order; `none` for an empty list.
+fn format_effect_list(effects: &[(String, i32)]) -> String {
+    if effects.is_empty() {
+        return "none".to_owned();
+    }
+    effects
+        .iter()
+        .map(|(id, amplifier)| format!("{id}@{amplifier}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// What `/rftoolsutility environmental` prints. `effect=`/`amplifier=` are read from the player's
+/// own `LivingRef::effect` (the pin's `LivingEntity.getEffect`, kept for the earlier legs); the
+/// slice-22 `effects=` field is the player's **full** list from the stamped `LivingRef::effects`.
+/// Both are the game's own effect store, not a mirror the port writes.
 fn environmental_readout(
     host: &dyn Host,
     entity: BlockEntityRef,
@@ -4118,11 +4235,25 @@ fn environmental_readout(
         || ("none".to_owned(), "-".to_owned()),
         |effect| (effect.id.id(host), effect.amplifier.to_string()),
     );
+    let effects = match source {
+        CommandSource::Player { player, .. } => host
+            .living(player.entity())
+            .and_then(|living| living.effects(host))
+            .map(|active| {
+                active
+                    .iter()
+                    .map(|effect| (effect.id.id(host), effect.amplifier))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let effect_list = format_effect_list(&effects);
     let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
     format!(
         "/rftoolsutility: Environmental controller at {pos:?}: energy={energy}/{ENVIRONMENTAL_CAPACITY} \
          active={active} mode={mode} radius={radius} miny={miny} maxy={maxy} rf={needed} modules={modules} \
-         effect={id} amplifier={amplifier}{suffix}"
+         effect={id} amplifier={amplifier} effects={effect_list}{suffix}"
     )
 }
 
@@ -4470,11 +4601,11 @@ impl Hooks for Mod {
             ));
         }
 
-        // Slice 20 + 21: the environmental controller's block entity, seven-slot module container
-        // and energy domain, and its one requested effect key (both carried modules name
-        // `minecraft:regeneration`). The modules' items are carried content: regeneration
-        // (`PotionEffectModule.create("regeneration", 0, …)`) and regeneration+ (amplifier 2,
-        // 0.0045 FE/tick/volume). No GUI and no renderer: `environmental-set`/`buffer` replace them.
+        // Slice 20 + 21 + 22 + 23 + 24: the environmental controller's block entity, seven-slot
+        // module container and energy domain, and its four requested effect keys. Regeneration and
+        // regeneration+ name `minecraft:regeneration` (amplifiers 0/2, 0.0015/0.0045); the slice-22
+        // haste module names a distinct `minecraft:haste` at amplifier 0 / 0.001. The modules' items
+        // are carried content. No GUI and no renderer: `environmental-set`/`buffer` replace them.
         let env = r.block_key(ENV_CONTROLLER);
         let env_kind = r
             .block_entity_type(ENV_CONTROLLER_TYPE)
@@ -4492,6 +4623,33 @@ impl Hooks for Mod {
         r.item_key(ENV_REGEN_MODULE);
         // Slice 21: the second module declares the same potion at amplifier 2 and its own cost.
         r.item_key(ENV_PLUS_MODULE);
+        // Slice 22: the distinct haste potion needs its own resolved registry slot.
+        let _ = ENV_HASTE_EFFECT_KEY.set(r.effect_key("minecraft:haste"));
+        r.item_key(ENV_HASTE_MODULE);
+        // Slice 23: the distinct speed potion needs its own resolved registry slot too.
+        let _ = ENV_SPEED_EFFECT_KEY.set(r.effect_key("minecraft:speed"));
+        r.item_key(ENV_SPEED_MODULE);
+        // Slice 24: the distinct night vision potion needs its own resolved registry slot too.
+        let _ = ENV_NIGHTVISION_EFFECT_KEY.set(r.effect_key("minecraft:night_vision"));
+        r.item_key(ENV_NIGHTVISION_MODULE);
+        // Slice 25: the distinct luck potion needs its own resolved registry slot too.
+        let _ = ENV_LUCK_EFFECT_KEY.set(r.effect_key("minecraft:luck"));
+        r.item_key(ENV_LUCK_MODULE);
+        // Slice 26: the distinct water breathing potion needs its own resolved registry slot too.
+        let _ = ENV_WATERBREATHING_EFFECT_KEY.set(r.effect_key("minecraft:water_breathing"));
+        r.item_key(ENV_WATERBREATHING_MODULE);
+        // Slice 27: the distinct poison potion needs its own resolved registry slot too.
+        let _ = ENV_POISON_EFFECT_KEY.set(r.effect_key("minecraft:poison"));
+        r.item_key(ENV_POISON_MODULE);
+        // Slice 28: the artefact has no strength module; glowing is the honest eighth id.
+        let _ = ENV_GLOWING_EFFECT_KEY.set(r.effect_key("minecraft:glowing"));
+        r.item_key(ENV_GLOWING_MODULE);
+        // Slice 29: the distinct blindness potion needs its own resolved registry slot too.
+        let _ = ENV_BLINDNESS_EFFECT_KEY.set(r.effect_key("minecraft:blindness"));
+        r.item_key(ENV_BLINDNESS_MODULE);
+        // Slice 30: the distinct saturation potion needs its own resolved registry slot too.
+        let _ = ENV_SATURATION_EFFECT_KEY.set(r.effect_key("minecraft:saturation"));
+        r.item_key(ENV_SATURATION_MODULE);
         // The carried regeneration-module recipe names this serializer; registering it as a data
         // kind (not a grid recipe) is what lets the game load the jar's file at all.
         r.register_crafting_recipe_serializer("rftoolsutility:syringe", SyringeRecipeKind);
@@ -7758,5 +7916,26 @@ mod tests {
         assert_eq!(wire_forward(pos, "north"), Some([200, 101, 1]));
         assert_eq!(wire_source(pos, "east"), Some([201, 101, 0]));
         assert_eq!(wire_forward(pos, "east"), Some([199, 101, 0]));
+    }
+
+    #[test]
+    fn the_full_effect_list_prints_each_id_with_its_amplifier() {
+        assert_eq!(
+            format_effect_list(&[
+                ("minecraft:regeneration".to_owned(), 2),
+                ("minecraft:haste".to_owned(), 0),
+            ]),
+            "minecraft:regeneration@2,minecraft:haste@0"
+        );
+        // Slice 23: a third distinct id joins the same stamped full-effect-list readout.
+        assert_eq!(
+            format_effect_list(&[
+                ("minecraft:regeneration".to_owned(), 2),
+                ("minecraft:haste".to_owned(), 0),
+                ("minecraft:speed".to_owned(), 0),
+            ]),
+            "minecraft:regeneration@2,minecraft:haste@0,minecraft:speed@0"
+        );
+        assert_eq!(format_effect_list(&[]), "none");
     }
 }

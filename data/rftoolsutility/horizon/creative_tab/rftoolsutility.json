@@ -23,7 +23,16 @@
     "rftoolsutility:wire",
     "rftoolsutility:environmental_controller",
     "rftoolsutility:regeneration_module",
-    "rftoolsutility:regenerationplus_module"
+    "rftoolsutility:regenerationplus_module",
+    "rftoolsutility:haste_module",
+    "rftoolsutility:speed_module",
+    "rftoolsutility:nightvision_module",
+    "rftoolsutility:luck_module",
+    "rftoolsutility:waterbreathing_module",
+    "rftoolsutility:poison_module",
+    "rftoolsutility:glowing_module",
+    "rftoolsutility:blindness_module",
+    "rftoolsutility:saturation_module"
   ],
   "title": "itemGroup.rftoolsutility"
 }

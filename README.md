@@ -1,16 +1,16 @@
-# RFTools Utility for Horizon — slices 1–21: the tank, the crafter tiers, the spawner, the matter beamer, the teleporter family, the sensor, the sequencer, the timer, the counter, the analog, the logic gate, the inventory checker, the redstone transmitter/receiver, the wire and the environmental controller
+# RFTools Utility for Horizon — slices 1–24: the tank, the crafter tiers, the spawner, the matter beamer, the teleporter family, the sensor, the sequencer, the timer, the counter, the analog, the logic gate, the inventory checker, the redstone transmitter/receiver, the wire and the environmental controller
 
 A clean-room rewrite of [RFTools Utility](https://github.com/McJtyMods/RFToolsUtility)
 1.21-7.0.13 for [Horizon](https://github.com/horizon-rust/horizon) (Minecraft
 Java 26.3). MIT; the original copyright notice travels with the port (see
 [`LICENSE`](LICENSE) and [`LICENSE-NOTICE.md`](LICENSE-NOTICE.md)).
 
-**Status: slices 1–21, the tank, the crafter tiers, the spawner's matter gate, the matter
+**Status: slices 1–24, the tank, the crafter tiers, the spawner's matter gate, the matter
 beamer, the matter transmitter / receiver / booster, the destination analyzer, the sensor,
 the sequencer, the timer, the counter, the analog, the logic gate, the inventory checker, the
-redstone transmitter / receiver, the wire and the environmental controller (two modules).**
+redstone transmitter / receiver, the wire and the environmental controller (eight modules, seven distinct potion ids).**
 One flat SDK package (`rftoolsutility.hmod`, mod API 0.2) carries the blocks, the items, the
-models and textures, and the behaviour — see [`notes.md`](notes.md) § "Slice 21 — the second environmental module", § "Slice 20 — the environmental controller", § "Slice 19 — the wire", § "Slice 18 — the redstone transmitter/receiver", § "Slice 17 — the inventory checker",
+models and textures, and the behaviour — see [`notes.md`](notes.md) § "Slice 27 — the poison module", § "Slice 26 — the water breathing module", § "Slice 25 — the luck module", § "Slice 24 — the night vision module", § "Slice 23 — the speed module", § "Slice 22 — distinct-id potion modules", § "Slice 21 — the second environmental module", § "Slice 20 — the environmental controller", § "Slice 19 — the wire", § "Slice 18 — the redstone transmitter/receiver", § "Slice 17 — the inventory checker",
 § "Slice 16 — the logic gate",
 § "Slice 15 — the analog",
 § "Slice 14 — the counter",
@@ -168,15 +168,26 @@ models and textures, and the behaviour — see [`notes.md`](notes.md) § "Slice 
    a fresh id), and `/rftoolsutility redstone <pos> [nonce]` prints the parsed channel, power,
    table value, output, lamp and game time — so a leg can prove a lamp beside a receiver on the
    fed channel lights while one on another channel stays dark, across a relaunch.
-- `rftoolsutility:environmental_controller`, `rftoolsutility:regeneration_module` and
-   `rftoolsutility:regenerationplus_module` — the environmental family's first two modules. A
+- `rftoolsutility:environmental_controller`, `rftoolsutility:regeneration_module`,
+   `rftoolsutility:regenerationplus_module`, `rftoolsutility:haste_module` and
+   `rftoolsutility:speed_module`, `rftoolsutility:nightvision_module`,
+   `rftoolsutility:luck_module`, `rftoolsutility:waterbreathing_module` and
+   `rftoolsutility:poison_module` — the environmental
+   family's eight modules. A
    **500,000 FE** buffer filling at **20,000 a call**, seven module slots and a server tick over a
    radius/miny/maxy area. With modules installed and at least the artefact's volume-scaled
    FE/tick (at least **5**) in the buffer, it reads the area's living entities
-   (`LevelRef::entities_in`) and applies their `minecraft:regeneration` (540 ticks) on the
-   artefact's **180-tick** cadence: the two modules name the same potion at amplifiers **0** and
-   **2** (the stronger wins), each contributing its own **0.0015 / 0.0045 FE per tick per volume
-   unit**. In `MODE_ALL` every entity in the horizontal sphere and y band is affected; a
+   (`LevelRef::entities_in`) and applies their effects (540 ticks) on the artefact's
+   **180-tick** cadence: regeneration and regeneration+ name `minecraft:regeneration` at amplifiers
+   **0** and **2** (the stronger wins), each contributing its own **0.0015 / 0.0045 FE per tick per
+   volume unit**; `haste_module` names a distinct `minecraft:haste` at amplifier **0** for **0.001**;
+   `speed_module` names a third distinct `minecraft:speed` at amplifier **0** for **0.001**, and
+   `nightvision_module` a fourth distinct `minecraft:night_vision` at amplifier **0** for **0.001**,
+   and `luck_module` a fifth distinct `minecraft:luck` at amplifier **0** for **0.002**, and
+   `waterbreathing_module` a sixth distinct `minecraft:water_breathing` at amplifier **0** for
+   **0.001**, and `poison_module` a seventh distinct `minecraft:poison` at amplifier **1** for
+   **0.02**, so seven ids/amplifiers coexist in the player's effect store. In `MODE_ALL` every entity in the
+   horizontal sphere and y band is affected; a
    controller with no module, out of power or disabled deactivates and reads no effect. The
    GUI is replaced by `environmental-set`, and the effect assertion reads the player's own
    game store with `/rftoolsutility environmental <pos>`.
@@ -236,7 +247,10 @@ models and textures, and the behaviour — see [`notes.md`](notes.md) § "Slice 
    where the effect is read from the command player's **own** game effect store
    (`LivingRef::effect`) — `effect=minecraft:regeneration amplifier=0` with the first module,
    `amplifier=2` once the regeneration+ module is also installed, and `effect=none` when the
-   controller is disabled, out of range or has no module.
+   controller is disabled, out of range or has no module. The slice-22 `effects=` field is the
+   player's **full** effect list from the stamped `LivingRef::effects`, e.g.
+   `minecraft:regeneration@2,minecraft:haste@0` with all three modules installed (`none` when
+   the player has no effect).
 
 ## What does not (yet)
 

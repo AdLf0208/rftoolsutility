@@ -1939,15 +1939,87 @@ pub const REGENERATIONPLUS_RF_PER_TICK: f32 = 0.0045;
 /// `EnvironmentalControllerItem.createRegenerationPlusModule()`'s
 /// `PotionEffectModule.create("regeneration", 2, …)` — amplifier 2 (regeneration III).
 pub const REGENERATIONPLUS_AMPLIFIER: i32 = 2;
+/// Slice 22: `EnvironmentalConfiguration.HASTE_RFPERTICK` (`hasteRFPerTick` default) —
+/// FE per tick per unit of volume for the haste module.
+pub const HASTE_RF_PER_TICK: f32 = 0.001;
+/// Slice 22: `EnvironmentalControllerItem.createHasteModule()`'s
+/// `PotionEffectModule.create("haste", 0, …)` — amplifier 0 (haste I).
+pub const HASTE_AMPLIFIER: i32 = 0;
+/// Slice 23: `EnvironmentalConfiguration.SPEED_RFPERTICK` (`speedRFPerTick` default) —
+/// FE per tick per unit of volume for the speed module.
+pub const SPEED_RF_PER_TICK: f32 = 0.001;
+/// Slice 23: `EnvironmentalControllerItem.createSpeedModule()`'s
+/// `PotionEffectModule.create("speed", 0, …)` — amplifier 0 (speed I).
+pub const SPEED_AMPLIFIER: i32 = 0;
+/// Slice 24: `EnvironmentalConfiguration.NIGHTVISION_RFPERTICK` (`nightvisionRFPerTick` default) —
+/// FE per tick per unit of volume for the night vision module.
+pub const NIGHTVISION_RF_PER_TICK: f32 = 0.001;
+/// Slice 24: `EnvironmentalControllerItem.createNightvisionModule()`'s
+/// `PotionEffectModule.create("night_vision", 0, …)` — amplifier 0 (night vision I).
+pub const NIGHTVISION_AMPLIFIER: i32 = 0;
+/// Slice 25: `EnvironmentalConfiguration.LUCK_RFPERTICK` (`luckRFPerTick` default) —
+/// FE per tick per unit of volume for the luck module.
+pub const LUCK_RF_PER_TICK: f32 = 0.002;
+/// Slice 25: `EnvironmentalControllerItem.createLuckModule()`'s
+/// `PotionEffectModule.create("luck", 0, …)` — amplifier 0 (luck I).
+pub const LUCK_AMPLIFIER: i32 = 0;
+/// Slice 26: `EnvironmentalConfiguration.WATERBREATHING_RFPERTICK` — the artefact spells the
+/// config key `watherBreathingRFPerTick` (f799314) with a default of 0.001 FE per tick per unit
+/// of volume for the water breathing module.
+pub const WATERBREATHING_RF_PER_TICK: f32 = 0.001;
+/// Slice 26: `EnvironmentalControllerItem.createWaterbreathingModule()`'s
+/// `PotionEffectModule.create("water_breathing", 0, …)` — amplifier 0 (water breathing I).
+pub const WATERBREATHING_AMPLIFIER: i32 = 0;
+/// Slice 27: `EnvironmentalConfiguration.POISON_RFPERTICK` (`poisonRFPerTick`, default 0.02) —
+/// FE per tick per unit of volume for the poison module.
+pub const POISON_RF_PER_TICK: f32 = 0.02;
+/// Slice 27: `EnvironmentalControllerItem.createPoisonModule()`'s
+/// `PotionEffectModule.create("poison", 1, …)` — amplifier 1 (poison II). The artefact's
+/// `poisonAvailable` config flag (default false) gates players; the pin has no mod-config
+/// surface, so the port bakes the functional state (poison applies to players) — see notes.md.
+pub const POISON_AMPLIFIER: i32 = 1;
+/// Slice 28: `EnvironmentalConfiguration.GLOWING_RFPERTICK` (`glowingRFPerTick`, default 0.001) —
+/// FE per tick per unit of volume for the glowing module. The artefact passes no availability
+/// flag to `createGlowingModule()`, so there is no config boolean to bake.
+pub const GLOWING_RF_PER_TICK: f32 = 0.001;
+/// Slice 28: `EnvironmentalControllerItem.createGlowingModule()`'s
+/// `PotionEffectModule.create("glowing", 0, …)` — amplifier 0 (glowing I). The artefact has no
+/// `createStrengthModule()`; glowing is the honest next distinct-id module.
+pub const GLOWING_AMPLIFIER: i32 = 0;
+/// Slice 29: `EnvironmentalConfiguration.BLINDNESS_RFPERTICK` (`blindnessRFPerTick`, default 0.01)
+/// — FE per tick per unit of volume for the blindness module. The artefact passes an availability
+/// flag to `createBlindnessModule()`; the pin has no mod-config surface, so the port bakes the
+/// module's functional state (blindness applies to players), exactly as it did for poison.
+pub const BLINDNESS_RF_PER_TICK: f32 = 0.01;
+/// Slice 29: `EnvironmentalControllerItem.createBlindnessModule()`'s
+/// `PotionEffectModule.create("blindness", 0, …)` — amplifier 0 (blindness I).
+pub const BLINDNESS_AMPLIFIER: i32 = 0;
+/// Slice 30: `EnvironmentalConfiguration.SATURATION_RFPERTICK` (`saturationRFPerTick`, default
+/// 0.001) — FE per tick per unit of volume for the saturation module. The artefact passes no
+/// availability flag to `createSaturationModule()`, so there is no config boolean to bake.
+pub const SATURATION_RF_PER_TICK: f32 = 0.001;
+/// Slice 30: `EnvironmentalControllerItem.createSaturationModule()`'s
+/// `PotionEffectModule.create("saturation", 0, …)` — amplifier 0 (saturation I).
+pub const SATURATION_AMPLIFIER: i32 = 0;
 
 /// The artefact's carried module table: `(amplifier, FE/tick/volume)` per module id, read from
-/// `EnvironmentalControllerItem.create*Module()` and `EnvironmentalConfiguration`. Both carried
-/// modules name the same `minecraft:regeneration` potion; only the amplifier and cost differ.
+/// `EnvironmentalControllerItem.create*Module()` and `EnvironmentalConfiguration`. Regeneration
+/// and regeneration+ name the same potion at amplifiers 0/2; haste, speed, night vision, luck,
+/// water breathing, poison and glowing name distinct ones.
 #[must_use]
 pub fn environmental_module(id: &str) -> Option<(i32, f32)> {
     match id {
         "regeneration" => Some((0, REGENERATION_RF_PER_TICK)),
         "regenerationplus" => Some((REGENERATIONPLUS_AMPLIFIER, REGENERATIONPLUS_RF_PER_TICK)),
+        "haste" => Some((HASTE_AMPLIFIER, HASTE_RF_PER_TICK)),
+        "speed" => Some((SPEED_AMPLIFIER, SPEED_RF_PER_TICK)),
+        "nightvision" => Some((NIGHTVISION_AMPLIFIER, NIGHTVISION_RF_PER_TICK)),
+        "luck" => Some((LUCK_AMPLIFIER, LUCK_RF_PER_TICK)),
+        "waterbreathing" => Some((WATERBREATHING_AMPLIFIER, WATERBREATHING_RF_PER_TICK)),
+        "poison" => Some((POISON_AMPLIFIER, POISON_RF_PER_TICK)),
+        "glowing" => Some((GLOWING_AMPLIFIER, GLOWING_RF_PER_TICK)),
+        "blindness" => Some((BLINDNESS_AMPLIFIER, BLINDNESS_RF_PER_TICK)),
+        "saturation" => Some((SATURATION_AMPLIFIER, SATURATION_RF_PER_TICK)),
         _ => None,
     }
 }
@@ -1975,6 +2047,49 @@ pub fn environmental_strongest_amplifier(modules: &[&str]) -> i32 {
         .map(|(amplifier, _)| amplifier)
         .max()
         .unwrap_or(0)
+}
+
+/// Slice 22: the potion id each carried module names, as the artefact's
+/// `PotionEffectModule.create("<potion>", …)` spells it. Regeneration and regeneration+ share
+/// `minecraft:regeneration`; haste, speed, night vision, luck, water breathing and poison name
+/// distinct `minecraft:haste`, `minecraft:speed`, `minecraft:night_vision`, `minecraft:luck`,
+/// `minecraft:water_breathing`, `minecraft:poison` and `minecraft:glowing`.
+#[must_use]
+pub fn environmental_module_potion(id: &str) -> Option<&'static str> {
+    match id {
+        "regeneration" | "regenerationplus" => Some("minecraft:regeneration"),
+        "haste" => Some("minecraft:haste"),
+        "speed" => Some("minecraft:speed"),
+        "nightvision" => Some("minecraft:night_vision"),
+        "luck" => Some("minecraft:luck"),
+        "waterbreathing" => Some("minecraft:water_breathing"),
+        "poison" => Some("minecraft:poison"),
+        "glowing" => Some("minecraft:glowing"),
+        "blindness" => Some("minecraft:blindness"),
+        "saturation" => Some("minecraft:saturation"),
+        _ => None,
+    }
+}
+
+/// Slice 22: one entry per *distinct* potion in the installed modules, carrying the strongest
+/// amplifier of the modules that name it (vanilla's `addEffect` keeps the stronger), in the order
+/// the potions first appear in the module slots. Two modules with the same potion therefore apply
+/// one effect, while regeneration and haste coexist as two.
+#[must_use]
+pub fn environmental_effects(modules: &[&str]) -> Vec<(&'static str, i32)> {
+    let mut effects: Vec<(&'static str, i32)> = Vec::new();
+    for id in modules {
+        let (Some(potion), Some((amplifier, _))) =
+            (environmental_module_potion(id), environmental_module(id))
+        else {
+            continue;
+        };
+        match effects.iter_mut().find(|(named, _)| *named == potion) {
+            Some((_, held)) => *held = (*held).max(amplifier),
+            None => effects.push((potion, amplifier)),
+        }
+    }
+    effects
 }
 
 #[cfg(test)]
@@ -4295,5 +4410,633 @@ mod tests {
             2
         );
         assert_eq!(environmental_strongest_amplifier(&[]), 0);
+    }
+
+    #[test]
+    fn the_haste_module_names_minecraft_haste_at_amplifier_zero_and_its_own_cost() {
+        assert_eq!(environmental_module("haste"), Some((0, 0.001)));
+        assert_eq!(
+            environmental_module_potion("haste"),
+            Some("minecraft:haste")
+        );
+        assert_eq!(
+            environmental_module_potion("regeneration"),
+            Some("minecraft:regeneration")
+        );
+        assert_eq!(
+            environmental_module_potion("regenerationplus"),
+            Some("minecraft:regeneration")
+        );
+        assert_eq!(environmental_module_potion("not_a_module"), None);
+    }
+
+    #[test]
+    fn three_distinct_id_modules_each_pay_their_own_truncated_cost() {
+        let volume = environmental_volume(20, 100, 104);
+        assert_eq!(volume, 6283);
+        assert_eq!(environmental_module_total(&["regeneration"], volume), 9);
+        assert_eq!(
+            environmental_module_total(&["regenerationplus"], volume),
+            28
+        );
+        assert_eq!(environmental_module_total(&["haste"], volume), 6);
+        assert_eq!(
+            environmental_module_total(&["regeneration", "regenerationplus", "haste"], volume),
+            43
+        );
+    }
+
+    #[test]
+    fn distinct_potions_keep_their_own_amplifiers_in_slot_order() {
+        assert_eq!(
+            environmental_effects(&["regeneration", "regenerationplus", "haste"]),
+            vec![("minecraft:regeneration", 2), ("minecraft:haste", 0)]
+        );
+        assert_eq!(
+            environmental_effects(&["haste", "regenerationplus", "regeneration"]),
+            vec![("minecraft:haste", 0), ("minecraft:regeneration", 2)]
+        );
+        assert_eq!(
+            environmental_effects(&["regeneration", "haste", "regenerationplus"]),
+            vec![("minecraft:regeneration", 2), ("minecraft:haste", 0)]
+        );
+        assert_eq!(environmental_effects(&[]), Vec::new());
+    }
+
+    // Slice 23: the fourth, distinct-id potion module. The artefact's
+    // createSpeedModule() = PotionEffectModule.create("speed", 0, BUFF_SPEED,
+    // SPEED_RFPERTICK.get()) with speedRFPerTick = 0.001 (f799314).
+    #[test]
+    fn the_speed_module_names_minecraft_speed_at_amplifier_zero_and_its_own_cost() {
+        assert_eq!(environmental_module("speed"), Some((0, 0.001)));
+        assert_eq!(
+            environmental_module_potion("speed"),
+            Some("minecraft:speed")
+        );
+    }
+
+    #[test]
+    fn four_distinct_id_modules_each_pay_their_own_truncated_cost() {
+        let volume = environmental_volume(20, 100, 104);
+        assert_eq!(volume, 6283);
+        assert_eq!(environmental_module_total(&["speed"], volume), 6);
+        assert_eq!(
+            environmental_module_total(
+                &["regeneration", "regenerationplus", "haste", "speed"],
+                volume
+            ),
+            49
+        );
+        // MODE_ALL doubles it: 49 x 2 = 98 FE/tick, a 12 rise from 86 (slice 22's three).
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(
+                    &["regeneration", "regenerationplus", "haste", "speed"],
+                    volume
+                ),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            98
+        );
+    }
+
+    #[test]
+    fn speed_is_a_third_distinct_potion_in_slot_order() {
+        assert_eq!(
+            environmental_effects(&["regeneration", "regenerationplus", "haste", "speed"]),
+            vec![
+                ("minecraft:regeneration", 2),
+                ("minecraft:haste", 0),
+                ("minecraft:speed", 0),
+            ]
+        );
+    }
+
+    // Slice 24: the fifth, distinct-id potion module. The artefact's
+    // createNightvisionModule() = PotionEffectModule.create("night_vision", 0,
+    // BUFF_NIGHTVISION, NIGHTVISION_RFPERTICK.get()) with nightvisionRFPerTick = 0.001
+    // (f799314, EnvironmentalControllerItem.java:117 / EnvironmentalConfiguration.java).
+    #[test]
+    fn the_nightvision_module_names_minecraft_night_vision_at_amplifier_zero_and_its_own_cost() {
+        assert_eq!(environmental_module("nightvision"), Some((0, 0.001)));
+        assert_eq!(
+            environmental_module_potion("nightvision"),
+            Some("minecraft:night_vision")
+        );
+    }
+
+    #[test]
+    fn five_modules_each_pay_their_own_truncated_cost() {
+        let volume = environmental_volume(20, 100, 104);
+        assert_eq!(volume, 6283);
+        assert_eq!(environmental_module_total(&["nightvision"], volume), 6);
+        // 9 (regen) + 28 (regen+) + 6 (haste) + 6 (speed) + 6 (night vision) = 55.
+        assert_eq!(
+            environmental_module_total(
+                &[
+                    "regeneration",
+                    "regenerationplus",
+                    "haste",
+                    "speed",
+                    "nightvision",
+                ],
+                volume
+            ),
+            55
+        );
+        // MODE_ALL doubles it: 55 x 2 = 110 FE/tick, a 12 rise from slice 23's 98.
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(
+                    &[
+                        "regeneration",
+                        "regenerationplus",
+                        "haste",
+                        "speed",
+                        "nightvision",
+                    ],
+                    volume
+                ),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            110
+        );
+    }
+
+    #[test]
+    fn night_vision_is_a_fourth_distinct_potion_in_slot_order() {
+        assert_eq!(
+            environmental_effects(&[
+                "regeneration",
+                "regenerationplus",
+                "haste",
+                "speed",
+                "nightvision",
+            ]),
+            vec![
+                ("minecraft:regeneration", 2),
+                ("minecraft:haste", 0),
+                ("minecraft:speed", 0),
+                ("minecraft:night_vision", 0),
+            ]
+        );
+    }
+
+    // Slice 25: the sixth, distinct-id potion module. The artefact's
+    // createLuckModule() = PotionEffectModule.create("luck", 0, BUFF_LUCK,
+    // LUCK_RFPERTICK.get()) with luckRFPerTick = 0.002 (f799314,
+    // EnvironmentalControllerItem.java:111 / EnvironmentalConfiguration.java:107).
+    #[test]
+    fn the_luck_module_names_minecraft_luck_at_amplifier_zero_and_its_own_cost() {
+        assert_eq!(environmental_module("luck"), Some((0, 0.002)));
+        assert_eq!(environmental_module_potion("luck"), Some("minecraft:luck"));
+    }
+
+    #[test]
+    fn six_modules_each_pay_their_own_truncated_cost() {
+        let volume = environmental_volume(20, 100, 104);
+        assert_eq!(volume, 6283);
+        assert_eq!(environmental_module_total(&["luck"], volume), 12);
+        // 9 (regen) + 28 (regen+) + 6 (haste) + 6 (speed) + 6 (night vision) +
+        // 12 (luck) = 67.
+        let six = [
+            "regeneration",
+            "regenerationplus",
+            "haste",
+            "speed",
+            "nightvision",
+            "luck",
+        ];
+        assert_eq!(environmental_module_total(&six, volume), 67);
+        // MODE_ALL doubles it: 67 x 2 = 134 FE/tick, a 24 rise from slice 24's 110.
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&six, volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            134
+        );
+    }
+
+    #[test]
+    fn luck_is_a_fifth_distinct_potion_in_slot_order() {
+        assert_eq!(
+            environmental_effects(&[
+                "regeneration",
+                "regenerationplus",
+                "haste",
+                "speed",
+                "nightvision",
+                "luck",
+            ]),
+            vec![
+                ("minecraft:regeneration", 2),
+                ("minecraft:haste", 0),
+                ("minecraft:speed", 0),
+                ("minecraft:night_vision", 0),
+                ("minecraft:luck", 0),
+            ]
+        );
+    }
+
+    // Slice 26: the seventh, distinct-id potion module. The artefact's
+    // createWaterbreathingModule() = PotionEffectModule.create("water_breathing", 0,
+    // BUFF_WATERBREATHING, WATERBREATHING_RFPERTICK.get()); the config key is spelled
+    // "watherBreathingRFPerTick" with default 0.001 (f799314,
+    // EnvironmentalControllerItem.java:185 / EnvironmentalConfiguration.java:102).
+    #[test]
+    fn the_waterbreathing_module_names_minecraft_water_breathing_at_amplifier_zero_and_its_own_cost()
+     {
+        assert_eq!(environmental_module("waterbreathing"), Some((0, 0.001)));
+        assert_eq!(
+            environmental_module_potion("waterbreathing"),
+            Some("minecraft:water_breathing")
+        );
+    }
+
+    #[test]
+    fn seven_modules_each_pay_their_own_truncated_cost() {
+        let volume = environmental_volume(20, 100, 104);
+        assert_eq!(volume, 6283);
+        assert_eq!(environmental_module_total(&["waterbreathing"], volume), 6);
+        // 9 (regen) + 28 (regen+) + 6 (haste) + 6 (speed) + 6 (night vision) +
+        // 12 (luck) + 6 (water breathing) = 73.
+        let seven = [
+            "regeneration",
+            "regenerationplus",
+            "haste",
+            "speed",
+            "nightvision",
+            "luck",
+            "waterbreathing",
+        ];
+        assert_eq!(environmental_module_total(&seven, volume), 73);
+        // MODE_ALL doubles it: 73 x 2 = 146 FE/tick, a 12 rise from slice 25's 134.
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&seven, volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            146
+        );
+    }
+
+    #[test]
+    fn waterbreathing_is_a_sixth_distinct_potion_in_slot_order() {
+        assert_eq!(
+            environmental_effects(&[
+                "regeneration",
+                "regenerationplus",
+                "haste",
+                "speed",
+                "nightvision",
+                "luck",
+                "waterbreathing",
+            ]),
+            vec![
+                ("minecraft:regeneration", 2),
+                ("minecraft:haste", 0),
+                ("minecraft:speed", 0),
+                ("minecraft:night_vision", 0),
+                ("minecraft:luck", 0),
+                ("minecraft:water_breathing", 0),
+            ]
+        );
+    }
+
+    // Slice 27: `createPoisonModule()` at f799314 is
+    //   PotionEffectModule.create("poison", 1, BUFF_POISON, POISON_RFPERTICK.get(),
+    //                             () -> poisonAvailable.get())
+    // with `poisonRFPerTick` default 0.02 (EnvironmentalConfiguration.java:124-126).
+    #[test]
+    fn the_poison_module_names_minecraft_poison_at_amplifier_one_and_its_own_cost() {
+        assert_eq!(environmental_module("poison"), Some((1, 0.02)));
+        assert_eq!(
+            environmental_module_potion("poison"),
+            Some("minecraft:poison")
+        );
+    }
+
+    #[test]
+    fn eight_modules_poison_pays_its_own_truncated_cost() {
+        let volume = environmental_volume(20, 100, 104);
+        assert_eq!(volume, 6283);
+        // (int)(0.02 x 6283) = 125, then MODE_ALL doubles it to 250.
+        assert_eq!(environmental_module_total(&["poison"], volume), 125);
+        let eight = [
+            "regeneration",
+            "regenerationplus",
+            "haste",
+            "speed",
+            "nightvision",
+            "luck",
+            "waterbreathing",
+            "poison",
+        ];
+        // 9 + 28 + 6 + 6 + 6 + 12 + 6 + 125 = 198, doubled = 396 (a 250 rise from 146).
+        // This is the pure truncation rule over eight modules; the artefact's
+        // EnvironmentalControllerTileEntity.ENV_MODULES is 7, so the game leg installs
+        // poison in place of the weaker regeneration module (amplifier 0, 9 FE/tick) and
+        // keeps regeneration+ at amplifier 2. The achievable seven-slot sum is
+        // 28 + 6 + 6 + 6 + 12 + 6 + 125 = 189, doubled = 378.
+        assert_eq!(environmental_module_total(&eight, volume), 198);
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&eight, volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            396
+        );
+        let seven_with_poison = [
+            "regenerationplus",
+            "haste",
+            "speed",
+            "nightvision",
+            "luck",
+            "waterbreathing",
+            "poison",
+        ];
+        assert_eq!(environmental_module_total(&seven_with_poison, volume), 189);
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&seven_with_poison, volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            378
+        );
+    }
+
+    #[test]
+    fn poison_is_a_seventh_distinct_potion_in_slot_order() {
+        assert_eq!(
+            environmental_effects(&[
+                "regeneration",
+                "regenerationplus",
+                "haste",
+                "speed",
+                "nightvision",
+                "luck",
+                "waterbreathing",
+                "poison",
+            ]),
+            vec![
+                ("minecraft:regeneration", 2),
+                ("minecraft:haste", 0),
+                ("minecraft:speed", 0),
+                ("minecraft:night_vision", 0),
+                ("minecraft:luck", 0),
+                ("minecraft:water_breathing", 0),
+                ("minecraft:poison", 1),
+            ]
+        );
+    }
+
+    // Slice 28: `createGlowingModule()` at f799314 is
+    //   PotionEffectModule.create("glowing", 0, BUFF_GLOWING, GLOWING_RFPERTICK.get())
+    // with `glowingRFPerTick` default 0.001 (EnvironmentalConfiguration.java) and NO
+    // availability flag. The artefact has no strength module: do not invent one.
+    #[test]
+    fn the_glowing_module_names_minecraft_glowing_at_amplifier_zero_and_its_own_cost() {
+        assert_eq!(environmental_module("glowing"), Some((0, 0.001)));
+        assert_eq!(
+            environmental_module_potion("glowing"),
+            Some("minecraft:glowing")
+        );
+    }
+
+    #[test]
+    fn glowing_pays_its_own_truncated_cost_and_the_installable_seven_slot_rate() {
+        let volume = environmental_volume(20, 100, 104);
+        assert_eq!(volume, 6283);
+        // (int)(0.001 x 6283) = 6; this is the module's own truncated contribution.
+        assert_eq!(environmental_module_total(&["glowing"], volume), 6);
+        let nine = [
+            "regeneration",
+            "regenerationplus",
+            "haste",
+            "speed",
+            "nightvision",
+            "luck",
+            "waterbreathing",
+            "poison",
+            "glowing",
+        ];
+        // 9 + 28 + 6 + 6 + 6 + 12 + 6 + 125 + 6 = 204, doubled = 408. Valid pure
+        // arithmetic, but ENV_MODULES is 7 so this is not an installable state.
+        assert_eq!(environmental_module_total(&nine, volume), 204);
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&nine, volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            408
+        );
+        // The installable seven-slot set with glowing replacing poison:
+        // 28 + 6 + 6 + 6 + 12 + 6 + 6 = 70, doubled = 140.
+        let seven_with_glowing = [
+            "regenerationplus",
+            "haste",
+            "speed",
+            "nightvision",
+            "luck",
+            "waterbreathing",
+            "glowing",
+        ];
+        assert_eq!(environmental_module_total(&seven_with_glowing, volume), 70);
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&seven_with_glowing, volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            140
+        );
+    }
+
+    // Slice 29: `createBlindnessModule()` at f799314 is
+    //   PotionEffectModule.create("blindness", 0, BLINDNESS_RFPERTICK.get())
+    // with `blindnessRFPerTick` default 0.01 (EnvironmentalConfiguration.java) and an
+    // availability flag. `minecraft:blindness` is fx(14, "blindness", 2039587, H) at this pin:
+    // registered, distinct, and non-instant, so it persists in the player's `effects=`.
+    #[test]
+    fn the_blindness_module_names_minecraft_blindness_at_amplifier_zero_and_its_own_cost() {
+        assert_eq!(environmental_module("blindness"), Some((0, 0.01)));
+        assert_eq!(
+            environmental_module_potion("blindness"),
+            Some("minecraft:blindness")
+        );
+    }
+
+    #[test]
+    fn blindness_pays_its_own_truncated_cost_and_the_installable_seven_slot_rate() {
+        let volume = environmental_volume(20, 100, 104);
+        assert_eq!(volume, 6283);
+        // (int)(0.01 x 6283) = 62; this is the module's own truncated contribution.
+        assert_eq!(environmental_module_total(&["blindness"], volume), 62);
+        // The installable seven-slot set with blindness replacing poison:
+        // 28 + 6 + 6 + 6 + 12 + 6 + 62 = 126, doubled = 252.
+        let seven_with_blindness = [
+            "regenerationplus",
+            "haste",
+            "speed",
+            "nightvision",
+            "luck",
+            "waterbreathing",
+            "blindness",
+        ];
+        assert_eq!(
+            environmental_module_total(&seven_with_blindness, volume),
+            126
+        );
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&seven_with_blindness, volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            252
+        );
+    }
+
+    #[test]
+    fn blindness_is_a_ninth_distinct_potion_in_slot_order() {
+        assert_eq!(
+            environmental_effects(&[
+                "blindness",
+                "regenerationplus",
+                "haste",
+                "speed",
+                "nightvision",
+                "luck",
+                "waterbreathing",
+                "poison",
+            ]),
+            vec![
+                ("minecraft:blindness", 0),
+                ("minecraft:regeneration", 2),
+                ("minecraft:haste", 0),
+                ("minecraft:speed", 0),
+                ("minecraft:night_vision", 0),
+                ("minecraft:luck", 0),
+                ("minecraft:water_breathing", 0),
+                ("minecraft:poison", 1),
+            ]
+        );
+    }
+
+    // Slice 30: `createSaturationModule()` at f799314 is
+    //   PotionEffectModule.create("saturation", 0, SATURATION_RFPERTICK.get())
+    // with `saturationRFPerTick` default 0.001 (EnvironmentalConfiguration.java) and no
+    // availability flag. `minecraft:saturation` is fx(22, "saturation", 16262179, B) with
+    // `instant = true` at this pin (potions.rs:89-92), but the mod-API add path
+    // (`add_player_effect_by`, potions.rs:1439) stores the instance at the module's
+    // 540-tick duration, so it persists in the player's `effects=` like the nine earlier ids.
+    #[test]
+    fn the_saturation_module_names_minecraft_saturation_at_amplifier_zero_and_its_own_cost() {
+        assert_eq!(environmental_module("saturation"), Some((0, 0.001)));
+        assert_eq!(
+            environmental_module_potion("saturation"),
+            Some("minecraft:saturation")
+        );
+    }
+
+    #[test]
+    fn saturation_pays_its_own_truncated_cost_and_the_installable_seven_slot_rate() {
+        let volume = environmental_volume(20, 100, 104);
+        assert_eq!(volume, 6283);
+        // (int)(0.001 x 6283) = 6; this is the module's own truncated contribution.
+        assert_eq!(environmental_module_total(&["saturation"], volume), 6);
+        // The installable seven-slot set with saturation replacing poison:
+        // 28 + 6 + 6 + 6 + 12 + 6 + 6 = 70, doubled = 140.
+        let seven_with_saturation = [
+            "regenerationplus",
+            "haste",
+            "speed",
+            "nightvision",
+            "luck",
+            "waterbreathing",
+            "saturation",
+        ];
+        assert_eq!(
+            environmental_module_total(&seven_with_saturation, volume),
+            70
+        );
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&seven_with_saturation, volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            140
+        );
+    }
+
+    #[test]
+    fn saturation_is_a_tenth_distinct_potion_in_slot_order() {
+        assert_eq!(
+            environmental_effects(&[
+                "saturation",
+                "regenerationplus",
+                "haste",
+                "speed",
+                "nightvision",
+                "luck",
+                "waterbreathing",
+                "poison",
+            ]),
+            vec![
+                ("minecraft:saturation", 0),
+                ("minecraft:regeneration", 2),
+                ("minecraft:haste", 0),
+                ("minecraft:speed", 0),
+                ("minecraft:night_vision", 0),
+                ("minecraft:luck", 0),
+                ("minecraft:water_breathing", 0),
+                ("minecraft:poison", 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn glowing_is_an_eighth_distinct_potion_in_slot_order() {
+        assert_eq!(
+            environmental_effects(&[
+                "glowing",
+                "regenerationplus",
+                "haste",
+                "speed",
+                "nightvision",
+                "luck",
+                "waterbreathing",
+                "poison",
+            ]),
+            vec![
+                ("minecraft:glowing", 0),
+                ("minecraft:regeneration", 2),
+                ("minecraft:haste", 0),
+                ("minecraft:speed", 0),
+                ("minecraft:night_vision", 0),
+                ("minecraft:luck", 0),
+                ("minecraft:water_breathing", 0),
+                ("minecraft:poison", 1),
+            ]
+        );
     }
 }

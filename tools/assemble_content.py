@@ -276,6 +276,85 @@ CARRIED_ASSETS = [
     "assets/rftoolsutility/textures/item/envmodules/regenerationplusmoduleitem.png",
     "data/rftoolsutility/advancement/recipes/misc/regenerationplus_module.json",
     "data/rftoolsutility/recipe/regenerationplus_module.json",
+    # Slice 22: the third environmental module. The artefact's
+    # `createHasteModule()` is `PotionEffectModule.create("haste", 0, BUFF_HASTE,
+    # HASTE_RFPERTICK.get())` — a distinct minecraft:haste potion at 0.001 FE/tick/volume.
+    # Its jar files are carried exactly as the first two modules' are (the syringe recipe is
+    # an inert data kind, as with regeneration).
+    "assets/rftoolsutility/models/item/haste_module.json",
+    "assets/rftoolsutility/textures/item/envmodules/hastemoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/haste_module.json",
+    "data/rftoolsutility/recipe/haste_module.json",
+    # Slice 23: the fourth environmental module. The artefact's
+    # `createSpeedModule()` is `PotionEffectModule.create("speed", 0, BUFF_SPEED,
+    # SPEED_RFPERTICK.get())` — a distinct minecraft:speed potion at 0.001 FE/tick/volume.
+    # Its jar files are carried exactly as the first three modules' are (the syringe recipe
+    # is an inert data kind, as with regeneration and haste).
+    "assets/rftoolsutility/models/item/speed_module.json",
+    "assets/rftoolsutility/textures/item/envmodules/speedmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/speed_module.json",
+    "data/rftoolsutility/recipe/speed_module.json",
+    # Slice 24: the fifth environmental module. The artefact's
+    # `createNightvisionModule()` is `PotionEffectModule.create("night_vision", 0,
+    # BUFF_NIGHTVISION, NIGHTVISION_RFPERTICK.get())` — a distinct minecraft:night_vision
+    # potion at 0.001 FE/tick/volume. Its jar files are carried exactly as the others'
+    # are (the syringe recipe is an inert data kind, as with regeneration/haste/speed).
+    "assets/rftoolsutility/models/item/nightvision_module.json",
+    "assets/rftoolsutility/textures/item/envmodules/nightvisionmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/nightvision_module.json",
+    "data/rftoolsutility/recipe/nightvision_module.json",
+    # Slice 25: the sixth environmental module. The artefact's
+    # `createLuckModule()` is `PotionEffectModule.create("luck", 0, BUFF_LUCK,
+    # LUCK_RFPERTICK.get())` — a distinct minecraft:luck potion at 0.002 FE/tick/volume.
+    # Its jar files are carried exactly as the others' are (the syringe recipe is an
+    # inert data kind, as with regeneration/haste/speed/night vision).
+    "assets/rftoolsutility/models/item/luck_module.json",
+    "assets/rftoolsutility/textures/item/envmodules/luckmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/luck_module.json",
+    "data/rftoolsutility/recipe/luck_module.json",
+    # Slice 26: the seventh environmental module. The artefact's
+    # `createWaterbreathingModule()` is `PotionEffectModule.create("water_breathing", 0,
+    # BUFF_WATERBREATHING, WATERBREATHING_RFPERTICK.get())` — a distinct
+    # minecraft:water_breathing potion at 0.001 FE/tick/volume (the artefact spells the config
+    # key "watherBreathingRFPerTick"). Its jar files are carried exactly as the others' are.
+    "assets/rftoolsutility/models/item/waterbreathing_module.json",
+    "assets/rftoolsutility/textures/item/envmodules/waterbreathingmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/waterbreathing_module.json",
+    "data/rftoolsutility/recipe/waterbreathing_module.json",
+    # Slice 27: the eighth environmental module. The artefact's
+    # `createPoisonModule()` is `PotionEffectModule.create("poison", 1, BUFF_POISON,
+    # POISON_RFPERTICK.get(), () -> poisonAvailable.get())` — a distinct
+    # minecraft:poison potion at amplifier 1 and 0.02 FE/tick/volume. Its jar files are
+    # carried exactly as the others' are; the syringe recipe is an inert data kind.
+    "assets/rftoolsutility/models/item/poison_module.json",
+    "assets/rftoolsutility/textures/item/envmodules/poisonmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/poison_module.json",
+    "data/rftoolsutility/recipe/poison_module.json",
+    # Slice 28: the ninth environmental module. The artefact's createGlowingModule() is
+    # PotionEffectModule.create("glowing", 0, BUFF_GLOWING, GLOWING_RFPERTICK.get()) — a
+    # distinct minecraft:glowing potion at 0.001 FE/tick/volume, with no availability flag.
+    # The artefact has no strength module, so none is carried. Its jar files are carried
+    # exactly as the other modules' are (the syringe recipe is an inert data kind).
+    "assets/rftoolsutility/models/item/glowing_module.json",
+    "assets/rftoolsutility/textures/item/envmodules/glowingmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/glowing_module.json",
+    "data/rftoolsutility/recipe/glowing_module.json",
+    # Slice 29: the tenth environmental module. The artefact's createBlindnessModule() is
+    # PotionEffectModule.create("blindness", 0, BLINDNESS_RFPERTICK.get()) — a distinct
+    # minecraft:blindness potion at 0.01 FE/tick/volume with an availability flag. Its jar
+    # files are carried exactly as the other modules' are (the syringe recipe is an inert kind).
+    "assets/rftoolsutility/models/item/blindness_module.json",
+    "assets/rftoolsutility/textures/item/envmodules/blindnessmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/blindness_module.json",
+    "data/rftoolsutility/recipe/blindness_module.json",
+    # Slice 30: the eleventh environmental module. The artefact's createSaturationModule() is
+    # PotionEffectModule.create("saturation", 0, SATURATION_RFPERTICK.get()) — a distinct
+    # minecraft:saturation potion at 0.001 FE/tick/volume, with no availability flag. Its jar
+    # files are carried exactly as the other modules' are (the syringe recipe is inert data).
+    "assets/rftoolsutility/models/item/saturation_module.json",
+    "assets/rftoolsutility/textures/item/envmodules/saturationmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/saturation_module.json",
+    "data/rftoolsutility/recipe/saturation_module.json",
 ]
 # Slice 8: the jar's `living/*` item tags, byte for byte. A spawner recipe's empty `object` is
 # upstream's "living?" form, and these tags are the yield a living item carries
@@ -433,6 +512,15 @@ TAB = {
         f"{MOD}:environmental_controller",
         f"{MOD}:regeneration_module",
         f"{MOD}:regenerationplus_module",
+        f"{MOD}:haste_module",
+        f"{MOD}:speed_module",
+        f"{MOD}:nightvision_module",
+        f"{MOD}:luck_module",
+        f"{MOD}:waterbreathing_module",
+        f"{MOD}:poison_module",
+        f"{MOD}:glowing_module",
+        f"{MOD}:blindness_module",
+        f"{MOD}:saturation_module",
     ],
 }
 
@@ -764,9 +852,27 @@ LANG_KEYS = [
     "block.rftoolsutility.environmental_controller",
     "item.rftoolsutility.regeneration_module",
     "item.rftoolsutility.regenerationplus_module",
+    "item.rftoolsutility.haste_module",
+    "item.rftoolsutility.speed_module",
+    "item.rftoolsutility.nightvision_module",
+    "item.rftoolsutility.luck_module",
+    "item.rftoolsutility.waterbreathing_module",
+    "item.rftoolsutility.poison_module",
+    "item.rftoolsutility.glowing_module",
+    "item.rftoolsutility.blindness_module",
+    "item.rftoolsutility.saturation_module",
     "message.rftoolsutility.environmental_controller.header",
     "message.rftoolsutility.regeneration_module.header",
     "message.rftoolsutility.regenerationplus_module.header",
+    "message.rftoolsutility.haste_module.header",
+    "message.rftoolsutility.speed_module.header",
+    "message.rftoolsutility.nightvision_module.header",
+    "message.rftoolsutility.luck_module.header",
+    "message.rftoolsutility.waterbreathing_module.header",
+    "message.rftoolsutility.poison_module.header",
+    "message.rftoolsutility.glowing_module.header",
+    "message.rftoolsutility.blindness_module.header",
+    "message.rftoolsutility.saturation_module.header",
     "message.rftoolsutility.shiftmessage",
     "message.rftoolsutility.tank.header",
     "message.rftoolsutility.tank.contents",
@@ -1103,6 +1209,15 @@ def main() -> None:
         "environmental_controller",
         "regeneration_module",
         "regenerationplus_module",
+        "haste_module",
+        "speed_module",
+        "nightvision_module",
+        "luck_module",
+        "waterbreathing_module",
+        "poison_module",
+        "glowing_module",
+        "blindness_module",
+        "saturation_module",
     ):
         dump(
             assets / "items" / f"{name}.json",
@@ -1133,7 +1248,19 @@ def main() -> None:
     dump(data_dir / "horizon" / "block" / "environmental_controller.json", TELEPORTER_BLOCK)
     # The module is a standalone item, not a block item: the pin needs its own item declaration,
     # otherwise `mod.requested unknown item rftoolsutility:regeneration_module` crashes the game.
-    for name in ("regeneration_module", "regenerationplus_module"):
+    for name in (
+        "regeneration_module",
+        "regenerationplus_module",
+        "haste_module",
+        "speed_module",
+        "nightvision_module",
+        "luck_module",
+        "waterbreathing_module",
+        "poison_module",
+        "glowing_module",
+        "blindness_module",
+        "saturation_module",
+    ):
         dump(data_dir / "horizon" / "item" / f"{name}.json", {"template": "minecraft:stick"})
     dump(data_dir / "horizon" / "creative_tab" / f"{MOD}.json", TAB)
     for tag, values in CONVENTION_TAGS.items():
