@@ -7022,3 +7022,242 @@ multiple of the installable seven-slot rate recomputed from the artefact; the co
 `effects=none` with no module. Clone `tools/e2e-environmental14.sh` as environmental15 and
 invert the amplifier with `SELFTEST_AT=environmental15` to `EXIT:1`. Speed+ (0.003, amp 2)
 follows the same shape; the `BuffEModule` half stays `blocked(no-player-buff-oracle)`.
+
+## Slice 34 — the saturation+ module (0.2.34, 2026-12-10, SDK 11cd443)
+
+**Family restated in one sentence:** carry the artefact's `createSaturationPlusModule()`
+(`PotionEffectModule.create("saturation", 2, BUFF_SATURATIONPLUS, SATURATIONPLUS_RFPERTICK.get())`,
+`saturationPlusRFPerTick` default **0.003**, no availability flag) as a fifteenth module item
+whose `minecraft:saturation` effect at amplifier 2 the environmental controller applies at
+`(int)(0.003 × volume)` FE/tick per module; with plain saturation co-installed the pair collapses
+to one `minecraft:saturation@2` (strongest-wins) while both modules still pay, giving the
+seven-slot set with saturation+ replacing poison and plain saturation beside it
+`18+28+6+6+6+12+6 = 82`, `MODE_ALL` ×2 = **`rf=164`** (poison baseline 378). Fifteen module items
+over twelve distinct potion ids (regeneration/regeneration+, haste/haste+ and
+saturation/saturation+ each share one id).
+
+Class **content**, tier **machines** — one carried module item and its id/amplifier/cost on the
+seven-slot rule/tick slices 20–33 already proved; no new block entity, container, energy domain,
+tick, GUI or renderer, and no new effect key (it shares plain saturation's `minecraft:saturation`
+slot). MIT, ours on `main` → **Update 0.2.34**. Pin `11cd4438f…` / `e59da909…`.
+
+### The artefact's exact numbers (re-derived at dispatch, not trusted from the brief)
+
+| Number | Value | Source |
+|---|---|---|
+| potion | `minecraft:saturation` (same id as plain saturation; fifteenth module item) | `createSaturationPlusModule()`, `EnvironmentalControllerItem.java:159-163` at `f799314` |
+| amplifier | 2 (saturation III; plain saturation is 0 at `:154-158`) | the same call |
+| cost | 0.003 FE/tick/volume | `SATURATIONPLUS_RFPERTICK`, `saturationPlusRFPerTick` (`EnvironmentalConfiguration.java:93-95`) |
+| availability | none — the four-argument `create(...)` with no supplier; `PotionEffectModule.allowedForPlayers()` defaults true | `PotionEffectModule.create(String,int,PlayerBuff,double)`; no config boolean to bake |
+| per-module truncation | `(int)(rf × 6283)` each, then summed | `EnvironmentalControllerTileEntity.java:376` |
+| mode multiplier | 2.0 in `MODE_ALL`/hostile/passive/mobs | `getPowerMultiplier()` |
+| cadence / duration | 180 / 540 ticks | `PotionEffectModule.MAXTICKS` |
+| module slots | **7** | `ENV_MODULES = 7` |
+
+Volume `(int)(20² × π × 5)` = **6283**. Saturation+'s own truncation `(int)(0.003 × 6283)` = **18**.
+Seven-slot set with saturation+ replacing poison and plain saturation still installed beside it:
+`18+28+6+6+6+12+6 = 82`, `MODE_ALL` ×2 → **164** (the poison baseline stays **378**). Both
+saturation modules pay (`6+18 = 24` together) even though the effect collapses to the stronger
+amplifier. Registration order re-derived (`EnvironmentalModule.java:75` registers
+`SATURATIONPLUS_MODULE` before `SPEEDPLUS_MODULE` at `:78`).
+
+- The jar carries all four content files: `assets/rftoolsutility/models/item/saturationplus_module.json`,
+  `.../textures/item/envmodules/saturationplusmoduleitem.png`,
+  `data/rftoolsutility/advancement/recipes/misc/saturationplus_module.json`,
+  `data/rftoolsutility/recipe/saturationplus_module.json` (`unzip -l … | grep -i saturationplus`); the lang
+  lines name it "Saturation+ Module" / "This module gives saturation III bonus when used in the
+  environmental controller". Its recipe is a plain `minecraft:crafting_shaped` over the moduleplus
+  template + `rftoolsbase:infused_diamond` + plain `saturation_module` (the haste+/regeneration+
+  shape), **not** the syringe kind the plain modules use.
+- Gate first (before any edit): the instant question re-checked at this pin. `minecraft:saturation`
+  is registered **`instant: true`** (`EffectDef { instant: true, ..fx(22, "saturation", 16262179, B) }`,
+  `crates/horizon-client-core/src/potions.rs:89-92` in `ports/_shared/pins/horizon-11cd443`), **but**
+  the mod-API add path for a player (`add_player_effect_by`, `crates/horizon-client/src/game/items/potions.rs:1425`)
+  calls `self.potions.effects.add(effect)` at `:1439` — it stores the instance at the duration it is
+  given, with no instant-effect special case. Slice 30 proved exactly this for plain saturation@0 in
+  EN11-2, and EN15-2 below proves it again at amplifier 2, so no new pin behaviour is assumed.
+  Strongest-wins is the port's existing `environmental_effects` rule (vanilla's `addEffect` keeps
+  the stronger amplifier), already proved for regeneration/regeneration+ (slice 21) and haste/haste+
+  (slice 33).
+
+### What it does
+
+- **Runtime** (`src/runtime.rs`): `SATURATIONPLUS_RF_PER_TICK = 0.003`, `SATURATIONPLUS_AMPLIFIER = 2`, a
+  `"saturationplus"` row in `environmental_module` and `"saturation" | "saturationplus"` in
+  `environmental_module_potion`. The existing `environmental_effects`/`environmental_module_total`/
+  `environmental_rf_needed` rules carry it unchanged. Three tests assert the id/amplifier/cost,
+  the 18/24/82/164 arithmetic and strongest-wins at both slot orders.
+- **Glue** (`src/lib.rs`): `ENV_SATURATIONPLUS_MODULE`, the item→`"saturationplus"` arm in
+  `environmental_module_ids`, and `r.item_key(ENV_SATURATIONPLUS_MODULE)` in `register`. No new
+  effect key: `env_effect_key("minecraft:saturation")` already resolves plain saturation's slot, and
+  the collapsed pair applies through it at amplifier 2.
+- **Content**: `tools/assemble_content.py` carries the jar's model, texture, `crafting_shaped`
+  recipe (over `rftoolsutility:moduleplus_template` + `rftoolsbase:infused_diamond` + plain
+  saturation module, inert data), advancement, item definition, `horizon/item` declaration
+  (`minecraft:stick`), creative-tab entry and two lang lines.
+
+### Manifest diff
+
+```
+version = "0.2.33"  ->  version = "0.2.34"
+description: ...the hasteplus module carries the same `minecraft:haste` at amplifier 2 (the
+  stronger amplifier wins over plain haste) for 0.003, and the saturationplus module carries
+  the same `minecraft:saturation` at amplifier 2 (the stronger amplifier wins over plain
+  saturation) for 0.003, so twelve distinct ids over fifteen module items are carried ...
+horizon = 11cd4438f756aa5ed1fb90802dfde0cf7a9e38be   (unchanged)
+```
+
+### Red → green (unit, verbatim)
+
+```
+test runtime::tests::the_saturationplus_module_names_minecraft_saturation_at_amplifier_two_and_its_own_cost ... FAILED
+  left: None   right: Some((2, 0.003))
+test runtime::tests::saturationplus_pays_its_own_truncated_cost_and_the_installable_seven_slot_rate ... FAILED
+  left: 0   right: 18
+test runtime::tests::saturationplus_wins_over_plain_saturation_at_every_slot_order ... FAILED
+  left: [("minecraft:saturation", 0), …]   right: [("minecraft:saturation", 2), …]
+test result: FAILED. 0 passed; 3 failed; 231 filtered out        (slice34-red.log, exit 101)
+```
+
+Green: the same 3 pass (`slice34-green.log`, exit 0); full suite **234 passed; 0 failed**
+(231 + 3 new).
+
+### Gate lines
+
+```
+$ cargo test --offline                                    234 passed; 0 failed          (build-slot rfu-34-test, exit 0)
+$ cargo clippy --all-targets --offline -- -D warnings     0 warnings (fmt --check clean) (build-slot rfu-34-clippy, exit 0)
+$ cargo horizon-mod build                                 Built ./target/horizon-mod/rftoolsutility.hmod (SDK 11cd443, twice, identical sha)
+$ cargo horizon-mod check rftoolsutility.hmod             rftoolsutility 0.2.34 (native-mod, format native-1/11cd4438f…/e59da909…, for 26.3)
+$ cargo horizon-mod fits … --build 11cd4438f…             11cd443  made for
+$ python3 ports/tools/verify-sdk-package.py rftoolsutility      1/1 package(s) verified
+```
+
+`HORIZON_SDK_BASE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite/ports/_shared/sdk/11cd443/channel`
+was exported for every `check`/`fits` call. Evidence logs:
+`../_shared/evidence/rftoolsutility/repin-11cd443/slice34-{red,green,sdk-test,clippy,build,build2,check-fits,verify-sdk}.log`.
+Compile steps ran through `build-slot.sh` without `BUILD_LOCAL=1` (remote-forwarded); the
+package built on the remote runner lands in `target/horizon-mod/` and was copied to the port
+root (the delivered location) after the two-build identity check. The `check`/`fits` step ran
+in a local lease (`BUILD_LOCAL=1`), as in slices 30–33. The e2e legs ran in a local lease
+(`BUILD_LOCAL=1 build-slot.sh e2e`, launcher-built game), because the leg names absolute
+`/home/adlf/…` paths and the launcher game lives on this box. The root
+`../_shared/evidence/rftoolsutility/sdk-test.log` that `verify-sdk-package.py` reads first was
+refreshed from this slice's full-suite log, so the gate's `tests` line now reads the current 234.
+
+Evidence note: the canonical slice-31 selftest log (`e2e-0.2.31-selftest.log`) was again found
+0 bytes (restored in slices 32 and 33, since re-emptied), which failed the e2e gate as
+`empty log`. It was restored verbatim from the build-slot e2e-guard copy of the same leg
+(`ports/_shared/evidence/e2e-guard/rftoolsutility-20261210-201038-552867.log`) — recovery of a
+measured stream, not a re-run and not invented content. Slice 31's in-game claims are unchanged.
+
+### In game (evidence under `../_shared/evidence/rftoolsutility/repin-11cd443/`)
+
+`tools/e2e-environmental15.sh`, a focused, fail-capable leg cloned from environmental14 on the
+launcher-built game (`native-11cd443-8e5d48615d87`, "rftoolsutility 0.2.34"), one lease per leg,
+every log ends with its exit.
+
+| log | verdict |
+|---|---|
+| `e2e-0.2.34-default.log` | **PASS**, `EXIT:0` — EN15-0–EN15-4 |
+| `e2e-0.2.34-selftest.log` | **FAIL: SELFTEST environmental15: the powered saturationplus module read minecraft:saturation@2, expected the amplifier inverted**, `EXIT:1` |
+
+Parsed transcript (radius 20, y 100..104 → volume 6283); every claim is a nonce-pinned field:
+
+```
+EN15-0: energy=0/500000     active=false mode=all radius=20 miny=100 maxy=104 rf=0   modules=0 effect=none            effects=none nonce=1
+        a controller with no module leaves the player with no effect (the control)
+EN15-1: energy=82234/500000 active=true  mode=all radius=20 miny=100 maxy=104 rf=378 modules=7 effect=minecraft:regeneration amplifier=2
+        effects=minecraft:poison@1,minecraft:regeneration@2,minecraft:haste@0,minecraft:speed@0,minecraft:night_vision@0,minecraft:luck@0,minecraft:water_breathing@0 nonce=2
+        the poison baseline: seven modules, 189x2 FE/tick
+EN15-2: energy=89668/500000 active=true  mode=all radius=20 miny=100 maxy=104 rf=164 modules=7
+        effects=minecraft:saturation@2,minecraft:regeneration@2,minecraft:haste@0,minecraft:speed@0,minecraft:night_vision@0,minecraft:luck@0 nonce=3
+        saturation+ in slot 0 with plain saturation still in slot 6: one collapsed saturation@2
+        (strongest-wins, the instant-registered id persisting at amplifier 2), the rate 82x2
+        the buffer fell 10496 FE = 64 x 164 FE/tick (214 less per tick than the poison baseline) nonce=4
+EN15-3: energy=76564/500000 active=true  rf=378 modules=7 effects=...poison@1,...saturation@0 nonce=5
+        restored poison: saturation+ removed, plain saturation@0 back, the rate back to 378 (differential)
+EN15-4: give rftoolsutility:not_a_module -> rc=1, "unknown item rftoolsutility:not_a_module"
+```
+
+`SELFTEST=1` inverts the amplifier assertion at EN15-2 and fails as designed, so EN15-2 can fail.
+No screenshot oracle exists for this leg (headless `--headless`, no rendered output to look at);
+the parsed `effects=` readout is the claim, and it is the game's own effect store.
+
+### Deviations and content adaptations
+
+- **No GUI, no renderer**, as in slices 20–33: the modules are given by the harness through
+  `/rftoolsutility buffer`, and `/rftoolsutility environmental <pos> <nonce>` is the readout.
+- **The saturation+ recipe is inert data**, its jar file being a plain `minecraft:crafting_shaped`
+  over `moduleplus_template`/`infused_diamond`/plain saturation module (the haste+ shape); the
+  template/parent items are not ported, so the recipe loads but is uncraftable here — the e2e gives
+  the module.
+- **No availability flag to bake**: unlike poison/blindness/slowness/weakness, the four-argument
+  `create(...)` for saturation+ carries no supplier and `allowedForPlayers()` defaults true upstream,
+  so players are affected exactly as upstream intends with no config surface needed.
+- **No `PlayerBuff` half**: the artefact's `PotionEffectModule` for saturation+ carries
+  `BUFF_SATURATIONPLUS`, and buff surfaces stay `blocked(no-player-buff-oracle)` at this pin.
+- **No new upstream defect is adopted.** Fifteen module items now carry twelve distinct potion
+  ids (regeneration/regeneration+, haste/haste+ and saturation/saturation+ share theirs).
+
+### Coverage after slice 34
+
+| family | status |
+|---|---|
+| `rftoolsutility:environmental_controller` (block, item, recipe, advancement, loot, texture) | tested — EN15-0: placed/read back; EN15-4: unknown id refused |
+| `rftoolsutility:saturationplus_module` (**`minecraft:saturation`, amplifier 2, 0.003**) | tested — EN15-2: one collapsed `saturation@2` with plain saturation co-installed, seven-slot `rf=164`, a 64×164 FE drop, removed in EN15-3 |
+| `rftoolsutility:saturation_module` (`minecraft:saturation`, 0, 0.001) | tested — EN15-2 (co-installed) and EN15-3 (`saturation@0` restored after saturation+ removal); slice 30 EN11 leg |
+| `rftoolsutility:hasteplus_module` (`minecraft:haste`, 2, 0.003) | tested — slice 33 EN14 leg (unchanged by this slice) |
+| `rftoolsutility:weakness_module` (`minecraft:weakness`, 1, 0.01) | tested — slice 32 EN13 leg (unchanged by this slice) |
+| `rftoolsutility:regeneration_module` / `regenerationplus_module` | tested — EN15-1–EN15-3: one id at amplifier 2 while both are present |
+| `rftoolsutility:haste_module`, `speed_module`, `nightvision_module`, `luck_module`, `waterbreathing_module`, `poison_module` | tested — EN15-1–EN15-3: their distinct ids at amplifiers 0/0/0/0/0/1 in the same readout |
+| `rftoolsutility:glowing_module`, `blindness_module`, `slowness_module` | tested — slices 28/29/31 EN9/EN10/EN12 legs (unchanged by this slice) |
+| the 500,000 FE buffer, 20,000/tick fill and volume-scaled FE/tick | tested — EN15-2: 64×164; EN15-1/EN15-3: 378 restored |
+| the 7-slot module inventory, seven modules at once and the power timeout | tested — `modules=0/7/7/7`, `rf=0/378/164/378` |
+| the 180-tick cadence, 540-tick duration and six modes | exercised by slice 20's leg + unit rules (unchanged) |
+| the player's own full effect list from stamped `LivingRef::effects` | tested — EN15-0 (`none`) through EN15-2 (six ids, saturation collapsed to @2), EN15-3 (seven ids, saturation@0); formatter unit test |
+| distinct-id `PotionEffectModule`s | **closed** — all twelve distinct ids carried (15 module items); none remains |
+| `+` second-amplifier potion variants: `speedplus_module` | `not ported` — the one remaining `+` module (its plain id is carried; regeneration+, haste+ and saturation+ are tested) |
+| `BuffEModule`s (featherfalling, flight, noteleport, peaceful, …) | `blocked(no-player-buff-oracle)` — 0 buff surfaces at this pin |
+| the GUI, the syringe item and `EnvironmentalRenderer` | not ported (a menu / a missing item / a renderer) |
+| a `rftoolsbase:` recipe craft | `blocked(rftoolsbase:machine_frame)` — the parent port's items; the e2e gives the modules |
+
+Skills: superpowers/using-superpowers, writing-plans, test-driven-development, systematic-debugging, verification-before-completion; BeautifulRust/rust-best-practices (rust-review and rust-port did not apply: this is an additive clean-room module on an existing rule, neither an audit or a translation)
+
+### Artifact
+
+| File | Size | SHA-256 | Entries |
+|---|---:|---|---:|
+| `rftoolsutility.hmod` (port root) | 311,939 B | `1be30f453db62de22e0ce10d1cdef0533241f15cfff108d36ed5e248e0b5cc6f` | 424 |
+
+Built twice with `rm -f Cargo.lock` before each (`cmp` identical — same sha256 both times), **no
+packed `Cargo.lock`**. `check` names `11cd4438f…`/`e59da909…`, `fits --build 11cd4438f…` →
+`11cd443 made for`, `verify-sdk-package.py rftoolsutility` → **1/1**.
+
+## Next slice
+
+The next environmental slice is **`speedplus_module`** — the one remaining `+` second-amplifier
+potion variant in jar registration order (`EnvironmentalModule.java:78` registers
+`SPEEDPLUS_MODULE` after `SATURATIONPLUS_MODULE` at `f799314`; coverage row above:
+"`speedplus_module` | `not ported`"). It reuses the already-carried `minecraft:speed` id at the
+stronger amplifier (the haste+/saturation+ pattern: same potion, strongest wins — and speed is
+non-instant at this pin, `fx(0, "speed", 3402751, B)`, `potions.rs:61`), so no new effect key is
+needed and it fits the machines tier exactly as the plain modules did: one carried module item on
+the existing environmental tick, no new block/client surface.
+
+Gate first at dispatch (recompute, do not trust): `createSpeedPlusModule()` is
+`PotionEffectModule.create("speed", 2, PlayerBuff.BUFF_SPEEDPLUS, SPEEDPLUS_RFPERTICK.get())`
+(`EnvironmentalControllerItem.java:179-183` at `f799314`) with `speedPlusRFPerTick` default
+**0.003** (`EnvironmentalConfiguration.java:99-101`, no availability flag on this call); the jar
+carries its four content files (`speedplus_module` model/texture/`crafting_shaped`
+recipe/advancement). If those confirm, `(int)(0.003 × 6283)` = **18**, and the seven-slot set with
+speed+ replacing poison and plain speed still installed beside it is `18+28+6+6+6+12+6 = 82`,
+`MODE_ALL` ×2 → **`rf=164`** (poison baseline 378).
+
+The concrete `ctl` check is `/rftoolsutility environmental <pos> <nonce>` reading
+`minecraft:speed@2` in `effects=` (strongest-wins over a co-installed plain speed module, the
+differential proving the second amplifier) with the buffer falling by a positive multiple of 164
+over 65 ticks; the control is `effects=none` with no module. Clone
+`tools/e2e-environmental15.sh` as environmental16 and invert the amplifier with
+`SELFTEST_AT=environmental16` to `EXIT:1`. The `BuffEModule` half stays
+`blocked(no-player-buff-oracle)`; re-check at every new pin.

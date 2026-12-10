@@ -541,6 +541,11 @@ const ENV_BLINDNESS_MODULE: &str = "rftoolsutility:blindness_module";
 /// no availability flag. At this pin saturation is registered `instant = true`, but the mod-API
 /// add path stores the instance at the module's duration, so it persists in `effects=`.
 const ENV_SATURATION_MODULE: &str = "rftoolsutility:saturation_module";
+/// Slice 34: `EnvironmentalControllerItem.createSaturationPlusModule()` — the same
+/// `minecraft:saturation` potion as plain saturation at amplifier 2 and 0.003 FE/tick/volume.
+/// The artefact passes no availability flag. No new effect key: it shares plain saturation's
+/// `minecraft:saturation` slot, and `environmental_effects` collapses the pair strongest-wins.
+const ENV_SATURATIONPLUS_MODULE: &str = "rftoolsutility:saturationplus_module";
 /// Slice 31: `EnvironmentalControllerItem.createSlownessModule()` — the distinct
 /// `minecraft:slowness` potion at amplifier 3 and 0.012 FE/tick/volume. The artefact passes an
 /// availability flag (`slownessAvailable`, default false); the pin has no mod-config surface,
@@ -4027,6 +4032,8 @@ fn environmental_module_ids(host: &dyn Host, slots: &[Option<ItemStack>]) -> Vec
                 Some("blindness")
             } else if id == ENV_SATURATION_MODULE {
                 Some("saturation")
+            } else if id == ENV_SATURATIONPLUS_MODULE {
+                Some("saturationplus")
             } else if id == ENV_SLOWNESS_MODULE {
                 Some("slowness")
             } else if id == ENV_WEAKNESS_MODULE {
@@ -4686,6 +4693,9 @@ impl Hooks for Mod {
         // Slice 30: the distinct saturation potion needs its own resolved registry slot too.
         let _ = ENV_SATURATION_EFFECT_KEY.set(r.effect_key("minecraft:saturation"));
         r.item_key(ENV_SATURATION_MODULE);
+        // Slice 34: saturation+ declares the same `minecraft:saturation` potion at amplifier 2;
+        // no new effect key is needed (plain saturation's slot above serves both).
+        r.item_key(ENV_SATURATIONPLUS_MODULE);
         // Slice 31: the distinct slowness potion needs its own resolved registry slot too.
         let _ = ENV_SLOWNESS_EFFECT_KEY.set(r.effect_key("minecraft:slowness"));
         r.item_key(ENV_SLOWNESS_MODULE);

@@ -2027,6 +2027,16 @@ pub const WEAKNESS_RF_PER_TICK: f32 = 0.01;
 /// Slice 32: `EnvironmentalControllerItem.createWeaknessModule()`'s
 /// `PotionEffectModule.create("weakness", 1, …)` — amplifier 1 (weakness II).
 pub const WEAKNESS_AMPLIFIER: i32 = 1;
+/// Slice 34: `EnvironmentalConfiguration.SATURATIONPLUS_RFPERTICK` (`saturationPlusRFPerTick`
+/// default 0.003) — FE per tick per unit of volume for the saturation+ module. The artefact
+/// passes no availability flag to `createSaturationPlusModule()`, so there is no config
+/// boolean to bake.
+pub const SATURATIONPLUS_RF_PER_TICK: f32 = 0.003;
+/// Slice 34: `EnvironmentalControllerItem.createSaturationPlusModule()`'s
+/// `PotionEffectModule.create("saturation", 2, …)` — amplifier 2 (saturation III), the same
+/// `minecraft:saturation` potion as plain saturation, so strongest-wins collapses the pair to
+/// saturation@2.
+pub const SATURATIONPLUS_AMPLIFIER: i32 = 2;
 
 /// The artefact's carried module table: `(amplifier, FE/tick/volume)` per module id, read from
 /// `EnvironmentalControllerItem.create*Module()` and `EnvironmentalConfiguration`. Regeneration
@@ -2047,6 +2057,7 @@ pub fn environmental_module(id: &str) -> Option<(i32, f32)> {
         "glowing" => Some((GLOWING_AMPLIFIER, GLOWING_RF_PER_TICK)),
         "blindness" => Some((BLINDNESS_AMPLIFIER, BLINDNESS_RF_PER_TICK)),
         "saturation" => Some((SATURATION_AMPLIFIER, SATURATION_RF_PER_TICK)),
+        "saturationplus" => Some((SATURATIONPLUS_AMPLIFIER, SATURATIONPLUS_RF_PER_TICK)),
         "slowness" => Some((SLOWNESS_AMPLIFIER, SLOWNESS_RF_PER_TICK)),
         "weakness" => Some((WEAKNESS_AMPLIFIER, WEAKNESS_RF_PER_TICK)),
         _ => None,
@@ -2095,7 +2106,7 @@ pub fn environmental_module_potion(id: &str) -> Option<&'static str> {
         "poison" => Some("minecraft:poison"),
         "glowing" => Some("minecraft:glowing"),
         "blindness" => Some("minecraft:blindness"),
-        "saturation" => Some("minecraft:saturation"),
+        "saturation" | "saturationplus" => Some("minecraft:saturation"),
         "slowness" => Some("minecraft:slowness"),
         "weakness" => Some("minecraft:weakness"),
         _ => None,
@@ -5264,6 +5275,79 @@ mod tests {
         assert_eq!(
             environmental_effects(&["haste"]),
             vec![("minecraft:haste", 0)]
+        );
+    }
+
+    // Slice 34: `createSaturationPlusModule()` at f799314 is
+    //   PotionEffectModule.create("saturation", 2, PlayerBuff.BUFF_SATURATIONPLUS,
+    //                             SATURATIONPLUS_RFPERTICK.get())
+    // with `saturationPlusRFPerTick` default 0.003 (EnvironmentalConfiguration.java:93-95) and
+    // no availability flag (the four-argument create, so players are always allowed). It names
+    // the same `minecraft:saturation` potion as plain saturation at amplifier 2. At this pin
+    // saturation is registered instant (`fx(22, "saturation", 16262179, B)`, potions.rs:91),
+    // but slice 30 proved the mod-API add path stores the instance at the module's duration,
+    // so it persists in `effects=`; strongest-wins collapses both modules to one
+    // saturation@2 effect while both still pay their own truncated cost.
+    #[test]
+    fn the_saturationplus_module_names_minecraft_saturation_at_amplifier_two_and_its_own_cost() {
+        assert_eq!(environmental_module("saturationplus"), Some((2, 0.003)));
+        assert_eq!(
+            environmental_module_potion("saturationplus"),
+            Some("minecraft:saturation")
+        );
+    }
+
+    #[test]
+    fn saturationplus_pays_its_own_truncated_cost_and_the_installable_seven_slot_rate() {
+        let volume = environmental_volume(20, 100, 104);
+        assert_eq!(volume, 6283);
+        // (int)(0.003 x 6283) = 18; plain saturation pays (int)(0.001 x 6283) = 6, and both pay.
+        assert_eq!(environmental_module_total(&["saturationplus"], volume), 18);
+        assert_eq!(
+            environmental_module_total(&["saturation", "saturationplus"], volume),
+            24
+        );
+        // The installable seven-slot set with saturationplus replacing poison and plain
+        // saturation still installed beside it: 18 + 28 + 6 + 6 + 6 + 12 + 6 = 82, doubled = 164.
+        let seven_with_saturationplus = [
+            "saturationplus",
+            "regenerationplus",
+            "haste",
+            "speed",
+            "nightvision",
+            "luck",
+            "saturation",
+        ];
+        assert_eq!(
+            environmental_module_total(&seven_with_saturationplus, volume),
+            82
+        );
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&seven_with_saturationplus, volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            164
+        );
+    }
+
+    #[test]
+    fn saturationplus_wins_over_plain_saturation_at_every_slot_order() {
+        // Strongest-wins: whichever of plain saturation / saturationplus sits first, the single
+        // collapsed minecraft:saturation entry carries amplifier 2.
+        assert_eq!(
+            environmental_effects(&["saturationplus", "saturation", "speed"]),
+            vec![("minecraft:saturation", 2), ("minecraft:speed", 0)]
+        );
+        assert_eq!(
+            environmental_effects(&["saturation", "saturationplus", "speed"]),
+            vec![("minecraft:saturation", 2), ("minecraft:speed", 0)]
+        );
+        assert_eq!(
+            environmental_effects(&["saturation"]),
+            vec![("minecraft:saturation", 0)]
         );
     }
 

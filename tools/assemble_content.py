@@ -364,6 +364,16 @@ CARRIED_ASSETS = [
     "assets/rftoolsutility/textures/item/envmodules/saturationmoduleitem.png",
     "data/rftoolsutility/advancement/recipes/misc/saturation_module.json",
     "data/rftoolsutility/recipe/saturation_module.json",
+    # Slice 34: the saturation+ module. The artefact's createSaturationPlusModule() is
+    # PotionEffectModule.create("saturation", 2, BUFF_SATURATIONPLUS,
+    # SATURATIONPLUS_RFPERTICK.get()) — the same minecraft:saturation potion as plain
+    # saturation at amplifier 2 and 0.003 FE/tick/volume, with no availability flag. Its
+    # jar files are carried exactly as haste+'s are (its recipe is a plain crafting_shaped
+    # over the moduleplus template, not the syringe kind).
+    "assets/rftoolsutility/models/item/saturationplus_module.json",
+    "assets/rftoolsutility/textures/item/envmodules/saturationplusmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/saturationplus_module.json",
+    "data/rftoolsutility/recipe/saturationplus_module.json",
     # Slice 31: the twelfth environmental module. The artefact's createSlownessModule() is
     # PotionEffectModule.create("slowness", 3, BUFF_SLOWNESS, SLOWNESS_RFPERTICK.get(),
     # () -> slownessAvailable.get()) — a distinct minecraft:slowness potion at amplifier 3
@@ -549,6 +559,7 @@ TAB = {
         f"{MOD}:glowing_module",
         f"{MOD}:blindness_module",
         f"{MOD}:saturation_module",
+        f"{MOD}:saturationplus_module",
         f"{MOD}:slowness_module",
         f"{MOD}:weakness_module",
     ],
@@ -892,6 +903,7 @@ LANG_KEYS = [
     "item.rftoolsutility.glowing_module",
     "item.rftoolsutility.blindness_module",
     "item.rftoolsutility.saturation_module",
+    "item.rftoolsutility.saturationplus_module",
     "item.rftoolsutility.slowness_module",
     "item.rftoolsutility.weakness_module",
     "message.rftoolsutility.environmental_controller.header",
@@ -907,6 +919,7 @@ LANG_KEYS = [
     "message.rftoolsutility.glowing_module.header",
     "message.rftoolsutility.blindness_module.header",
     "message.rftoolsutility.saturation_module.header",
+    "message.rftoolsutility.saturationplus_module.header",
     "message.rftoolsutility.slowness_module.header",
     "message.rftoolsutility.weakness_module.header",
     "message.rftoolsutility.shiftmessage",
@@ -1255,6 +1268,7 @@ def main() -> None:
         "glowing_module",
         "blindness_module",
         "saturation_module",
+        "saturationplus_module",
         "slowness_module",
         "weakness_module",
     ):
@@ -1300,6 +1314,7 @@ def main() -> None:
         "glowing_module",
         "blindness_module",
         "saturation_module",
+        "saturationplus_module",
         "slowness_module",
         "weakness_module",
     ):
