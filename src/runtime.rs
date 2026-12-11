@@ -892,6 +892,101 @@ pub fn charge_tick(energy: i32) -> Option<i32> {
     (energy >= RF_PER_TICK).then_some(energy - RF_PER_TICK)
 }
 
+// Slice 41: the charged porter (`ChargedPorterItem`/`ChargedPorterData`). Upstream stores the
+// receiver's destination *id*; this port has no destination registry (the slice-9 deviation), so
+// the item carries the direct [`Destination`] the slice-9 dial writes — upstream's own fallback
+// when a coordinate has no registry id.
+
+/// `TeleportConfiguration.CHARGEDPORTER_MAXENERGY`: the porter's buffer.
+pub const PORTER_CAPACITY: i32 = 200_000;
+/// `TeleportConfiguration.CHARGEDPORTER_RECEIVEPERTICK`: the most one receive call may add.
+pub const PORTER_RECEIVE: i32 = 2_000;
+
+/// What a charged porter carries on its stack (`ChargedPorterData`): the stored energy, the
+/// dialed target and the countdown to the teleport. The fresh porter is `(0, none, -1)`
+/// (`ChargedPorterData.createDefault`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PorterData {
+    pub energy: i32,
+    pub target: Option<Destination>,
+    pub timer: i32,
+}
+
+impl Default for PorterData {
+    fn default() -> Self {
+        PorterData {
+            energy: 0,
+            target: None,
+            timer: -1,
+        }
+    }
+}
+
+/// One countdown step of `ChargedPorterItem.inventoryTick`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PorterTick {
+    /// No teleport is counting down (`tpTimer < 0`): nothing changed.
+    Idle,
+    /// The countdown is still running; `timer` ticks remain.
+    Counting,
+    /// The countdown reached zero this tick (the timer is reset to -1): teleport now.
+    Ready,
+}
+
+/// The porter's start cost: the transmitter's [`start_cost`] marked up by half
+/// (`cost *= 1.5f` in `ChargedPorterItem.startTeleport`, truncated as the float assignment
+/// truncates).
+#[must_use]
+pub fn porter_cost(from: [i32; 3], to: [i32; 3], same_dim: bool) -> i32 {
+    // Java: `int cost = calculateRFCost(...); cost *= 1.5f;` — the float multiply truncates
+    // back to int. Costs are never negative here, so the cast is the truncation.
+    ((start_cost(from, to, same_dim) as f32) * 1.5) as i32
+}
+
+/// Try to start a teleport (`ChargedPorterItem.startTeleport`): with no target, a countdown
+/// already running, or less energy than [`porter_cost`], nothing is spent and `None` answers.
+/// Otherwise the cost is spent at once (`extractEnergyNoMax`) and `Some(ticks)` answers with
+/// the countdown `calculateTime / 1` (the basic porter's speed bonus is 1).
+pub fn porter_start(data: &mut PorterData, from: [i32; 3], same_dim: bool) -> Option<i32> {
+    let target = data.target.as_ref()?;
+    if data.timer >= 0 {
+        return None;
+    }
+    let cost = porter_cost(from, target.pos, same_dim);
+    if cost > data.energy {
+        return None;
+    }
+    data.energy -= cost.min(data.energy);
+    let ticks = start_time(from, target.pos, same_dim);
+    data.timer = ticks;
+    Some(ticks)
+}
+
+/// One `inventoryTick` countdown step: above -1 the timer drops by one; reaching zero resets
+/// it to -1 and answers [`PorterTick::Ready`].
+pub fn porter_tick(data: &mut PorterData) -> PorterTick {
+    if data.timer < 0 {
+        return PorterTick::Idle;
+    }
+    data.timer -= 1;
+    if data.timer <= 0 {
+        data.timer = -1;
+        PorterTick::Ready
+    } else {
+        PorterTick::Counting
+    }
+}
+
+/// Fill the porter (`ChargedPorterItem.receiveEnergyL`): at most [`PORTER_RECEIVE`] and at most
+/// the room left, clamped to the buffer; answers what actually went in.
+pub fn porter_receive(data: &mut PorterData, amount: i32) -> i32 {
+    let went = amount
+        .clamp(0, PORTER_RECEIVE)
+        .min(PORTER_CAPACITY.saturating_sub(data.energy).max(0));
+    data.energy += went;
+    went
+}
+
 // Slice 10: the destination analyzer. Upstream's analyzer block is passive — it has no block
 // entity and no redstone output. Its whole effect is to let a dialed transmitter run
 // `MatterTransmitterTileEntity.checkReceiverStatus` every 20 ticks: the transmitter's status
@@ -3394,6 +3489,94 @@ mod tests {
         assert_eq!(charge_tick(500), Some(0));
         assert_eq!(charge_tick(499), None, "one FE short does not pay");
         assert_eq!(RF_PER_TICK, 500);
+    }
+
+    // ---- slice 41: the charged porter ----
+
+    fn porter_to(pos: [i32; 3]) -> PorterData {
+        PorterData {
+            energy: PORTER_CAPACITY,
+            target: Some(Destination {
+                dimension: "minecraft:the_end".to_owned(),
+                pos,
+            }),
+            timer: -1,
+        }
+    }
+
+    #[test]
+    fn a_charged_porter_spends_half_again_and_starts_the_countdown() {
+        // Cross-dimension: 100,000 * 1.5 = 150,000 FE and 50 ticks.
+        let mut data = porter_to([203, 101, 12]);
+        assert_eq!(porter_cost([200, 101, 0], [203, 101, 12], false), 150_000);
+        assert_eq!(porter_start(&mut data, [200, 101, 0], false), Some(50));
+        assert_eq!(data.energy, 50_000, "the cost is spent at the start");
+        assert_eq!(data.timer, 50);
+        // Local: (5,000 + 10*12) * 1.5 = 7,680 FE over 5 ticks (dist truncates sqrt(153) to 12).
+        let mut local = porter_to([203, 101, 12]);
+        assert_eq!(porter_cost([200, 101, 0], [203, 101, 12], true), 7_680);
+        assert_eq!(porter_start(&mut local, [200, 101, 0], true), Some(5));
+        assert_eq!(local.energy, PORTER_CAPACITY - 7_680);
+        assert_eq!(local.timer, 5);
+    }
+
+    #[test]
+    fn an_uncharged_or_targetless_porter_is_inert() {
+        let mut poor = porter_to([203, 101, 12]);
+        poor.energy = 7_679;
+        assert_eq!(porter_start(&mut poor, [200, 101, 0], true), None);
+        assert_eq!(poor.energy, 7_679, "a refused start spends nothing");
+        assert_eq!(poor.timer, -1);
+        let mut bare = PorterData {
+            energy: PORTER_CAPACITY,
+            ..Default::default()
+        };
+        assert_eq!(porter_start(&mut bare, [200, 101, 0], true), None);
+        assert_eq!(bare.energy, PORTER_CAPACITY);
+        assert_eq!(bare.timer, -1);
+        assert_eq!(
+            PorterData::default().timer,
+            -1,
+            "ChargedPorterData.createDefault"
+        );
+    }
+
+    #[test]
+    fn a_porter_already_teleporting_does_not_restart_or_respend() {
+        let mut data = porter_to([203, 101, 12]);
+        data.timer = 3;
+        assert_eq!(porter_start(&mut data, [200, 101, 0], true), None);
+        assert_eq!(data.energy, PORTER_CAPACITY);
+        assert_eq!(data.timer, 3);
+    }
+
+    #[test]
+    fn the_porter_countdown_fires_once_at_zero() {
+        let mut data = porter_to([203, 101, 12]);
+        data.timer = 2;
+        assert_eq!(porter_tick(&mut data), PorterTick::Counting);
+        assert_eq!(data.timer, 1);
+        assert_eq!(porter_tick(&mut data), PorterTick::Ready);
+        assert_eq!(data.timer, -1, "firing resets the timer");
+        assert_eq!(porter_tick(&mut data), PorterTick::Idle);
+        assert_eq!(data.timer, -1);
+    }
+
+    #[test]
+    fn the_porter_receive_is_capped_per_call_and_by_room() {
+        let mut data = PorterData::default();
+        assert_eq!(porter_receive(&mut data, 5_000), PORTER_RECEIVE);
+        assert_eq!(data.energy, PORTER_RECEIVE);
+        data.energy = PORTER_CAPACITY - 500;
+        assert_eq!(porter_receive(&mut data, 5_000), 500);
+        assert_eq!(data.energy, PORTER_CAPACITY);
+        assert_eq!(
+            porter_receive(&mut data, -1),
+            0,
+            "a negative offer moves nothing"
+        );
+        assert_eq!(PORTER_CAPACITY, 200_000, "chargedPorterMaxRF");
+        assert_eq!(PORTER_RECEIVE, 2_000, "chargedPorterRFPerTick");
     }
 
     // Slice 10: the destination analyzer's status, signal and 20-tick re-check.

@@ -230,7 +230,7 @@ this slice does not implement. Recorded so slice 2 does not carry it:
   and 8 recipe slots, the same block entity) in slice 5. Remaining there: the GUI and its
   ghost-grid editor, the filter module slot, the infusing power discount and `ExtC`, the
   tier-upgrade's component copy (`mcjtylib:copy_components`), and `creative_screen`.
-- **Teleporters:** `charged_porter`, `advanced_charged_porter` (9 animation
+- **Teleporters:** ~~`charged_porter`~~ (slice 41), `advanced_charged_porter` (9 animation
   frames each), `teleport_probe`, `matter_transmitter/receiver/beamer/booster`,
   `dialing_device`, `simple_dialer`, `destination_analyzer`, and the
   `playerprops` teleport registry.
@@ -8820,27 +8820,261 @@ sha256), **no packed `Cargo.lock`**. `check` names `11cd4438f…`/`e59da909…`,
 `fits --build 11cd4438f…` → `11cd443 made for`, `verify-sdk-package.py rftoolsutility`
 → **1/1**.
 
+## Slice 41 — the charged porter (0.2.41, 2026-12-11, SDK 11cd443)
+
+Slice 40's `## Next slice` named **`charged_porter`** verbatim (notes `## Gaps` →
+Teleporters). **Pin:** Horizon
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`, horizon-mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, mod API `0.2`, game 26.3.
+**Version 0.2.41.** Class **content**, tier **machines** (an energy item carrying
+destination state, the teleporter family's shape).
+
+### Gate first (item-riding surface — OPEN on all four pieces)
+
+Recorded in `SLICE41-PLAN.md` before any edit, per piece with citations:
+
+| piece | verdict | evidence |
+|---|---|---|
+| target storage on item | open | declared component type + `apply_components` patch (tiab `component_types`, `glue.rs:31,128-135`; powah `BOUND_PLAYER`, `powah.rs:249-251,1334`) |
+| charge storage/spend on item | open | the same component carries `energy`; the `ITEM_ENERGY` handler (`energy_capability.rs:43` `ITEM_ENERGY`; charginggadgets `station.rs:390-470`) |
+| teleport write | open | slice-9 `teleport_to_level(host,&dim,target,None)` — this port, `src/lib.rs:4035` (and the porter arrival at `src/lib.rs:5643`) |
+| receiver resolution | open, deviation | this port has no destination-id registry (the slice-9 deviation): the item stores the direct `GlobalPos` (upstream's own fallback) and resolves it by cross-level block lookup (`level_of` `src/lib.rs:2253`, `receiver_status` `src/lib.rs:2262`, `porter_target_resolves` `src/lib.rs:4237`) |
+
+So the gate is **OPEN on all four**; the
+`blocked(chargedporter-destination-surface)` fallback was not taken. The previous
+session implemented the slice and died on a provider limit before recording it;
+this respawn session re-verified every artefact, fixed the two harness/glue
+defects the re-runs exposed (below), and re-ran only the missing/stale legs (the
+porter default legs, which had failed, and the selftest leg, which did not
+exist).
+
+### The artefact's exact numbers (upstream `f799314`, as recorded in `SLICE41-PLAN.md`)
+
+| Number | Value | Source |
+|---|---|---|
+| carried state | `ChargedPorterData(energy,currentTarget,targets,tpTimer)`, default `(0,-1,[],-1)`; component `rftoolsutility:chargedporter_data` persistent+network | `ChargedPorterData.java:13,30-32`; `TeleporterModule.java:126-130` |
+| capacity / receive | 200,000 FE / 2,000 FE per call; `maxExtract=0`, spend internal only | `TeleportConfiguration.java:105-110`; `ChargedPorterItem.java:118,344-352` |
+| use | non-sneak → start teleport; sneak → select receiver (base: no-op); sneak `useOn` → set/clear target | `ChargedPorterItem.java:190-201,205-218` |
+| start cost | `calculateRFCost * 1.5` — cross-dimension 100,000 → **150,000**; local `5000+10·dist` capped 100,000 → ×1.5. Cost > stored → inert; spent at once | `ChargedPorterItem.java:220-265,251-258`; `TeleportationTools.java:109-121` |
+| countdown | `calculateTime / speedBonus` — cross 50; local `5+10·dist/1000` capped 50; basic speedBonus 1. `inventoryTick` decrements; at ≤0 the move is deferred to the world tick, then `+0.5,+1,+0.5` same-dim / `+0.5,+1.5,+0.5` cross-dim | `ChargedPorterItem.java:130-162,260-262`; `TeleportationTools.java:127-139,152-156`; `ForgeEventHandlers.java:50-72` |
+| set target | sneak-click a receiver → store it (after access check); sneak-click anything else → clear | `ChargedPorterItem.java:267-304` |
+| advanced porter | 1,000,000 cap, speedBonus 4, 8-target list + GUI cycle | `AdvancedChargedPorterItem.java:16,28-54` — **not ported this slice** |
+
+Slice-41 leg arithmetic (same dimension, start `(200,101,0)` → receiver
+`(203,101,12)`): dist trunc **12**; cost `(5000+10·12)·1.5 = 7,680`; countdown
+`5+10·12/1000 = 5` ticks. A full porter reads **192,320** after the spend.
+
+### What it does
+
+- **Runtime** (`src/runtime.rs`): `PorterData` (energy / dialed `Destination` /
+  countdown timer, default `(0, none, -1)`), `porter_cost` (the transmitter's
+  `start_cost` ×1.5, float-truncated as Java), `porter_start` (no target /
+  already counting / charge < cost → inert `None`; else spend at once and arm
+  `start_time`), `porter_tick` (countdown; `Ready` once, at zero), `porter_receive`
+  (≤2,000 a call, ≤ room). Five tests pin those rules.
+- **Glue** (`src/lib.rs`): the `chargedporter_data` component type declared in
+  `component_types`; encode/decode (`porter_of`/`porter_body`, round-trip test);
+  `PorterPart` (`use_item` starts unless sneaking, sneaking `use_on` sets/clears
+  the target on the clicked block, `inventory_tick` counts down and queues the
+  deferred move); the `ITEM_ENERGY` capability on the same component (fill only,
+  extract 0); hand writes queued to `server_tick` (the slice-2 trap: a write
+  inside the click's own transaction is undone); harness commands
+  `/rftoolsutility porter [nonce]` (readout of the held stack) and
+  `porter-set <dim> <x> <y> <z> <energy>` (the sneak-dial/charge a headless leg
+  cannot drive to a parsed readout otherwise).
+- **Content**: the jar's item model/texture, recipe, advancement and lang via
+  `tools/assemble_content.py`; the `horizon/item` declaration and creative-tab
+  entry.
+- **Leg**: `tools/e2e-porter.sh` (CP0–CP5 below).
+
+### Deviations and content adaptations
+
+- **Direct coordinate instead of a destination id.** This port has no teleport
+  destination registry (the slice-9 deviation stands): the item carries the
+  `Destination` the slice-9 dial writes — upstream's own fallback when a
+  coordinate has no registry id — and resolves it by checking a matter receiver
+  stands there (`porter_target_resolves`). A dialed coordinate whose receiver was
+  broken resolves to nothing and the porter is inert, as upstream's
+  unresolvable id is.
+- **Arrival offset `+1` standing** (slice-9's standing deviation): the deferred
+  move lands at `dest + (0.5, 1.0, 0.5)` in both cases, not upstream's
+  same-dimension `+1` / cross-dimension `+1.5`. The leg asserts the parsed
+  arrival `(203.5, 102, 12.5)`.
+- **No per-player access lists** on the dial (the slice-9 deviation carried
+  over): a sneak-click stores any receiver's coordinate.
+- **No chat lines** on refusal (upstream prints why a teleport did not start):
+  there is no chat path from an item use at this pin; the inert outcomes are the
+  same refusals, read back through the harness readout.
+- **Advanced porter not ported**: the 1,000,000 FE / speedBonus-4 / 8-target
+  variant (`AdvancedChargedPorterItem`) — recorded gap, next slice below.
+- **Two defects found by the re-runs, both fixed and kept as evidence**
+  (`slice41-e2e-red{1,2}-*.log`):
+  1. *Harness*: `ctl interact --sneak` clicks two ticks after pressing shift,
+     before the server's shift flag lands, so `use_on` read not-sneaking and
+     took the inert start branch instead of dialing. The leg now holds shift
+     down (`ctl key shift down`, wait, interact, shift up) — the proven
+     modularrouters shape.
+  2. *Glue*: `porter-set none …` arrived as the id `minecraft:none`
+     (`<dim:id>`), so the clear check missed and the command refused. Both
+     spellings now clear the dial. The same latent shape sits in slice-9's
+     `dial_transmitter` (`dim == "none"`): a `dial … none` clears nothing and
+     refuses instead — a refusal, not a silent wrong state; left untouched
+     (harness-only, slice-9 surface) and recorded here.
+
+### Red → green (unit, verbatim)
+
+```
+test result: FAILED. 0 passed; 5 failed; 0 ignored; 0 measured; 252 filtered out
+  runtime::tests::a_charged_porter_spends_half_again_and_starts_the_countdown ... FAILED (not yet implemented)
+  runtime::tests::an_uncharged_or_targetless_porter_is_inert ... FAILED (not yet implemented)
+  runtime::tests::a_porter_already_teleporting_does_not_restart_or_respend ... FAILED (not yet implemented)
+  runtime::tests::the_porter_countdown_fires_once_at_zero ... FAILED (not yet implemented)
+  runtime::tests::the_porter_receive_is_capped_per_call_and_by_room ... FAILED (not yet implemented)
+```
+
+(`slice41-red.log`.) Green: `slice41-green.log` — **259 passed; 0 failed**
+(252 + 5 runtime + 2 glue: the component round-trip and the readout line).
+
+### Gate lines
+
+```
+$ cargo test --offline                                    259 passed; 0 failed          (build-slot rfu-41-test, exit 0)
+$ cargo clippy --all-targets --offline -- -D warnings     0 warnings (fmt --check clean) (build-slot rfu-41-clippy, exit 0)
+$ cargo horizon-mod build                                 Built ./target/horizon-mod/rftoolsutility.hmod (SDK 11cd443, twice, identical sha)
+$ cargo horizon-mod check rftoolsutility.hmod             rftoolsutility 0.2.41 (native-mod, format native-1/11cd4438f…/e59da909…, for 26.3)
+$ cargo horizon-mod fits … --build 11cd4438f…             11cd443  made for
+$ python3 ports/tools/verify-sdk-package.py rftoolsutility      1/1 package(s) verified
+```
+
+`HORIZON_SDK_BASE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite/ports/_shared/sdk/11cd443/channel`
+was exported for the `check`/`fits` call (scoped local lease, `BUILD_LOCAL=1` only
+there and for the e2e legs whose scripts name absolute paths; all compile steps
+remote-forwarded with `BUILD_LOCAL` unset). Evidence logs:
+`../_shared/evidence/rftoolsutility/repin-11cd443/slice41-{red,green,sdk-test,clippy,build,build2,check-fits,verify-sdk,launcher-build}.log`.
+The root `../_shared/evidence/rftoolsutility/sdk-test.log` that
+`verify-sdk-package.py` reads first was refreshed from this slice's full-suite
+log, so its `tests` line reads the current 259. The launcher game build compiled
+the porter against the pinned prebuilt game (`slice41-launcher-build.log`, exit
+0). The package changed after the previous session's build (the `minecraft:none`
+glue fix): **350,216 B, sha256 `0779a433…2890`** replaces the interrupted
+session's 350,143 B / `4c8f3760…cae0b2`; the ladder above was re-run in full on
+the new bytes (built twice, identical).
+
+Evidence notes: the canonical slice-31 selftest log (`e2e-0.2.31-selftest.log`,
+sha256 `93f05120…`, 17,152 B, trailing `EXIT:1`) was **intact at slice start,
+after every re-run, and at the acceptance gate** in this respawn session — no
+restore was needed (the guard copy
+`../e2e-guard/rftoolsutility-20261210-201038-552867.log` holds identical bytes).
+The two failed default-leg attempts are kept as
+`slice41-e2e-red1-sneakflag.log` (CP1 dial missed) and
+`slice41-e2e-red2-porterset.log` (CP3 `minecraft:none` refused); no evidence
+deleted. Prior environmental17–21 legs (EN17–EN21, packages 0.2.36–0.2.40) are
+unchanged by this slice — the porter touches no environmental code, and its
+`server_tick` queues are empty in those legs — and stay green under
+`check-e2e-logs.py --strict` in this run; they were not re-run fresh (respawn
+scope: missing/stale legs only).
+
+### In game (evidence under `../_shared/evidence/rftoolsutility/repin-11cd443/`)
+
+`tools/e2e-porter.sh` on the launcher-built game (slice41-launcher-build.log,
+exit 0), one lease per leg, every log ending with its exit. Headless parsed
+readout only — no rendered output is claimed for this leg.
+
+| log | verdict |
+|---|---|
+| `e2e-0.2.41-default.log` | **PASS**, `EXIT:0` — CP0–CP5 |
+| `e2e-0.2.41-selftest.log` | **FAIL: SELFTEST teleport: the player arrived at 203.5,102.0,12.5, expected it to stay at the start (the inverted assertion proves the arrival can fail)**, `EXIT:1` |
+
+Parsed transcript; every claim is a nonce-pinned field or a parsed `ctl state`
+value:
+
+```
+CP0: porter energy=0/200000 target=none timer=-1 nonce=1
+CP1: porter energy=0/200000 target=minecraft:the_end@[203, 101, 12] timer=-1 nonce=2   (sneak-dialed)
+CP2: uncharged: dimension=minecraft:the_end position=200.5,101.0,0.5
+     porter energy=0/200000 target=minecraft:the_end@[203, 101, 12] timer=-1 nonce=3   (unchanged)
+CP3: porter energy=200000/200000 target=none timer=-1 nonce=4                          (staged control)
+     target-less: dimension=minecraft:the_end position=200.5,101.0,0.5
+     porter energy=200000/200000 target=none timer=-1 nonce=5                          (unspent)
+CP4: porter energy=200000/200000 target=minecraft:the_end@[203, 101, 12] timer=-1 nonce=6
+     charged: dimension=minecraft:the_end position=203.5,102.0,12.5
+     porter energy=192320/200000 target=minecraft:the_end@[203, 101, 12] timer=-1 nonce=7
+CP5: give rftoolsutility:not_a_porter -> rc=1, "unknown item rftoolsutility:not_a_porter"
+```
+
+`SELFTEST=1 SELFTEST_AT=teleport` inverts the CP4 arrival assertion and fails
+as designed (`FAIL: SELFTEST teleport…`, `EXIT:1`), so CP4 can fail. The two
+controls are the differentials: an uncharged dialed porter (CP2) and a charged
+target-less porter (CP3) leave the parsed position at the start and spend
+nothing. No screenshot oracle exists for this leg (headless `--headless`, no
+rendered output to look at); the claims are the parsed `energy=`/`target=`/
+`timer=` readouts and the parsed `ctl state` positions, stated explicitly
+rather than claimed as a visual check.
+
+### Coverage after slice 41
+
+| family | status |
+|---|---|
+| `rftoolsutility:charged_porter` (item, model, texture, recipe, advancement, lang) | tested — CP0: fresh porter reads `0/none/-1`; CP5: unknown id refused |
+| dialing by sneak-click on a receiver (target storage on the item) | tested — CP1: `target=minecraft:the_end@[203, 101, 12]`, energy/countdown untouched |
+| charge storage/spend on the item (200,000 cap, 1.5× cost) | tested — CP4: 200,000 → 192,320 (7,680 = `(5000+10·12)·1.5`), timer back to -1 |
+| teleport write + countdown + deferred move | tested — CP4: parsed position `(200.5,101,0.5)` → `(203.5,102,12.5)` same dimension |
+| uncharged / target-less inertness (controls) | tested — CP2/CP3: parsed position unchanged, nothing spent |
+| receiver resolution (direct coordinate, receiver must stand there) | tested — CP1/CP4 (dialed receiver resolves); unresolvable-coordinate path **not ported** as its own leg (same `porter_target_resolves` refusal CP2 exercises with 0 charge) |
+| sneak-click on a non-receiver clears the target | **not ported as its own leg** — implemented in `use_on` (clear branch), exercised only through the harness `porter-set none` staging in CP3 |
+| `advanced_charged_porter` (1,000,000 cap, speedBonus 4, 8 targets + GUI cycle) | not ported (recorded gap; next slice below) |
+| the environmental controller legs EN17–EN21 (slices 36–40) | tested — unchanged by this slice, green under `check-e2e-logs.py --strict` this run |
+| a `rftoolsbase:` recipe craft | `blocked(rftoolsbase:machine_frame)` — the parent port's items; the e2e gives the porter |
+
+Skills: superpowers/using-superpowers, writing-plans, test-driven-development, systematic-debugging, verification-before-completion; BeautifulRust/rust-best-practices (rust-review and rust-port did not apply: this is an additive clean-room item on the slice-9 teleporter surface, neither an audit nor a translation)
+
+### Artifact
+
+| File | Size | SHA-256 | Entries |
+|---|---:|---|---:|
+| `rftoolsutility.hmod` (port root) | 350,216 B | `0779a433c821c74bb47b06b0f38f4129eb6c86da4b229e288751bcb416f52890` | 466 |
+
+Built twice with `rm -f Cargo.lock` before each (identical sha256), **no packed
+`Cargo.lock`**. `check` names `11cd4438f…`/`e59da909…`,
+`fits --build 11cd4438f…` → `11cd443 made for`, `verify-sdk-package.py rftoolsutility`
+→ **1/1**.
+
+### Changelog for 0.2.41
+
+> Supersedes 0.2.40. Adds the charged porter (`rftoolsutility:charged_porter`):
+> a 200,000 FE energy item carrying a dialed matter-receiver destination and a
+> teleport countdown in its `chargedporter_data` component. A sneaking
+> right-click on a receiver dials it; a right-click starts the teleport at the
+> transmitter cost marked up by half (local `(5000+10·dist)·1.5`, cross-dimension
+> 150,000), spends the charge at once, counts down in the inventory tick and
+> moves the player through the deferred world-tick path, arriving standing on
+> the receiver. Uncharged, target-less and already-counting porters are inert.
+> Proved in game (tools/e2e-porter.sh, CP0–CP5): fresh `0/none/-1`, sneak-dial
+> to `minecraft:the_end@[203, 101, 12]`, uncharged and target-less controls
+> unmoved, charged arrival at `(203.5,102,12.5)` with 7,680 FE spent
+> (200,000 → 192,320), unknown id refused, SELFTEST inversion `EXIT:1`.
+
 ## Next slice
 
-The `BuffEModule` family is **complete** (slices 36–40) and the environmental
-controller's remaining recorded families are the GUI, the syringe item and
-`EnvironmentalRenderer` (coverage table above). The next recorded gap family
-from the port's gap list is the teleporter family's **`charged_porter`**
-(`## Gaps (the rest of the mod)` → Teleporters: `charged_porter`,
-`advanced_charged_porter`, `teleport_probe`, …): an energy item
-(`ChargedPorterItem`, `modules/teleporter/items/porter/ChargedPorterItem.java`)
-carrying stored teleport destinations (`ChargedPorterData`) for receivers the
-slice-9 teleporter family already dials. Gate first on whether the slice-9
-destination/receiver surface can carry a target + energy charge on the item
-(component type + the existing receiver registry), classifying the tier as
-**machines** (item energy buffer + destination state, the shape the matter
-transmitter family already proves).
+The teleporter family's next recorded gap is the **`advanced_charged_porter`**
+(`## Gaps (the rest of the mod)` → Teleporters: `advanced_charged_porter`,
+`teleport_probe`, …): the advanced variant of the item slice 41 just carried —
+1,000,000 FE capacity, speedBonus 4, an 8-target list with a GUI cycle
+(`AdvancedChargedPorterItem.java:16,28-54`). Slice 41 proved the whole item
+surface (component-carried target + charge, deferred countdown teleport), so
+this is a variant slice on a proven shape, tier **machines**. Gate first on the
+one new piece — cycling among stored targets without the GUI (sneak-use cycles
+upstream; the basic porter's sneak `use` is a no-op) — and on whether the
+8-target list rides the same component.
 
-Concrete `ctl` check: charged porter given energy and a dialed receiver target
-through the harness command; a survival player using it is parsed (`ctl state`)
-at the receiver's coordinate with the charge spent, while an uncharged or
-target-less porter leaves the parsed position unchanged;
-`SELFTEST_AT=<leg>` inverts the charged-teleport assertion to `EXIT:1`. If the
-destination surface cannot ride the item, stop as
-`blocked(chargedporter-destination-surface)` and name the next family from the
-gap list (the syringe item / `EnvironmentalRenderer` rows above).
+Concrete `ctl` check: dress the advanced porter through the harness command
+(targets list + charge), confirm the readout parses the stored targets and
+`energy=…/1000000`; a survival player using it is parsed (`ctl state`) at the
+selected receiver's coordinate with the 1.5× cost spent and a countdown of
+`calculateTime/4` (local dist-12 leg: `5/4 = 1` tick — pick a cross-dimension
+target for a readable `50/4 = 12`); a target-less advanced porter leaves the
+parsed position unchanged; `SELFTEST_AT=<leg>` inverts the arrival assertion
+to `EXIT:1`. If the GUI cycle cannot be expressed headlessly, stop as
+`blocked(advancedporter-target-cycle)` and name the next family from the gap
+list (the syringe item / `EnvironmentalRenderer` rows in slice 40's coverage
+table).

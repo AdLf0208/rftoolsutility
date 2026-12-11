@@ -445,6 +445,14 @@ CARRIED_ASSETS = [
     "assets/rftoolsutility/textures/item/envmodules/peacefulmoduleitem.png",
     "data/rftoolsutility/advancement/recipes/misc/peaceful_module.json",
     "data/rftoolsutility/recipe/peaceful_module.json",
+    # Slice 41: the charged porter. Its jar item model keys nine frames on the
+    # `rftoolsutility:charge` item property (a client override); the port carries
+    # the base texture and generates a plain handheld model below (the overrides
+    # are dropped — recorded deviation). The recipe's `c:ender_pearls` tag and
+    # 1.21.1 item objects are upgraded to 26.3's ingredient form below.
+    "assets/rftoolsutility/textures/item/chargedporteriteml0.png",
+    "data/rftoolsutility/advancement/recipes/misc/charged_porter.json",
+    "data/rftoolsutility/recipe/charged_porter.json",
 ]
 # Slice 8: the jar's `living/*` item tags, byte for byte. A spawner recipe's empty `object` is
 # upstream's "living?" form, and these tags are the yield a living item carries
@@ -621,6 +629,7 @@ TAB = {
         f"{MOD}:flight_module",
         f"{MOD}:noteleport_module",
         f"{MOD}:peaceful_module",
+        f"{MOD}:charged_porter",
     ],
 }
 
@@ -971,6 +980,7 @@ LANG_KEYS = [
     "item.rftoolsutility.flight_module",
     "item.rftoolsutility.noteleport_module",
     "item.rftoolsutility.peaceful_module",
+    "item.rftoolsutility.charged_porter",
     "message.rftoolsutility.environmental_controller.header",
     "message.rftoolsutility.regeneration_module.header",
     "message.rftoolsutility.regenerationplus_module.header",
@@ -993,6 +1003,7 @@ LANG_KEYS = [
     "message.rftoolsutility.flight_module.header",
     "message.rftoolsutility.noteleport_module.header",
     "message.rftoolsutility.peaceful_module.header",
+    "message.rftoolsutility.charged_porter.header",
     "message.rftoolsutility.shiftmessage",
     "message.rftoolsutility.tank.header",
     "message.rftoolsutility.tank.contents",
@@ -1348,11 +1359,22 @@ def main() -> None:
         "flight_module",
         "noteleport_module",
         "peaceful_module",
+        "charged_porter",
     ):
         dump(
             assets / "items" / f"{name}.json",
             {"model": {"type": "minecraft:model", "model": f"{MOD}:item/{name}"}},
         )
+    # Slice 41: the charged porter's own item model. The jar's keys nine frames on the
+    # `rftoolsutility:charge` item property; the port carries the base frame only (recorded
+    # deviation — the charge-level overrides are a client property with no headless proof).
+    dump(
+        assets / "models" / "item" / "charged_porter.json",
+        {
+            "parent": "minecraft:item/handheld",
+            "textures": {"layer0": f"{MOD}:item/chargedporteriteml0"},
+        },
+    )
     dump(assets / "lang" / "en_us.json", {key: lang[key] for key in LANG_KEYS})
 
     dump(data_dir / "horizon" / "block" / "tank.json", BLOCK)
@@ -1400,6 +1422,7 @@ def main() -> None:
         "flight_module",
         "noteleport_module",
         "peaceful_module",
+        "charged_porter",
     ):
         dump(data_dir / "horizon" / "item" / f"{name}.json", {"template": "minecraft:stick"})
     dump(data_dir / "horizon" / "creative_tab" / f"{MOD}.json", TAB)

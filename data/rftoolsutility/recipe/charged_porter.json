@@ -1,0 +1,18 @@
+{
+  "category": "misc",
+  "key": {
+    "R": "minecraft:redstone_block",
+    "i": "#c:ingots/iron",
+    "o": "#c:ender_pearls"
+  },
+  "pattern": [
+    " o ",
+    "oRo",
+    "ioi"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rftoolsutility:charged_porter"
+  },
+  "type": "minecraft:crafting_shaped"
+}

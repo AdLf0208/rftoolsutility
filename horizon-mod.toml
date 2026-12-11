@@ -1,6 +1,6 @@
 id = "rftoolsutility"
 name = "RFTools Utility"
-version = "0.2.40"
+version = "0.2.41"
 description = """A port of RFTools Utility for Horizon: the tank, a 32,000 mB fluid tank that holds
 one fluid at a time, takes and gives a bucket on a right click, exposes the fluid
 capability on every face and shows its fill level through the jar's own nine textures;
@@ -66,7 +66,12 @@ buff, not a potion — it marks its controller's area every active tick and refu
 spawn whose position lies in a marked area for its declared 0.001 FE per tick per volume unit
 (upstream's module charged the regeneration rate instead; the port charges the declared one) —
 so twelve distinct potion ids over twenty-one module items are carried and seven fit in the
-artefact's slots at once.
+artefact's slots at once; and the charged porter, an energy item (200,000 FE, filled at
+2,000/tick) that carries a dialed matter-receiver target and its teleport countdown on the
+item itself — a sneaking right-click on a receiver dials it, a plain right-click spends
+one-and-a-half times the transmitter's start cost and teleports the holder to that receiver
+after the dial's own ticks (the advanced porter's eight-target list and GUI cycle are not
+ported).
 `/rftoolsutility environmental` reads the player's own full effect list
 (`effects=id@amp,…`) back from the game.
 The display-only digit is not ported: upstream has no redstone output, only a client
