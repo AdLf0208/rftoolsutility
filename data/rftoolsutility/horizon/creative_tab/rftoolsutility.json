@@ -41,7 +41,8 @@
     "rftoolsutility:featherfalling_module",
     "rftoolsutility:featherfallingplus_module",
     "rftoolsutility:flight_module",
-    "rftoolsutility:noteleport_module"
+    "rftoolsutility:noteleport_module",
+    "rftoolsutility:peaceful_module"
   ],
   "title": "itemGroup.rftoolsutility"
 }

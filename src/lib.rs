@@ -56,10 +56,11 @@ use mod_api::{
     EnderPearlTeleportEvent, Flow, FluidResource, FluidStack, Hand, Hooks, Host, HostBlockStates,
     HostSide, HostTransaction, ITEM_FLUIDS, ITEMS, Identifier, InteractionResult,
     IsSignalSourceEvent, ItemKey, ItemPart, ItemPlace, ItemStack, LevelHost, LevelRef,
-    LivingFallEvent, LoopContext, MobCategory, ModContainer, ModEnergyBuffer, ModFluidTanks,
-    NeighbourUpdate, OnBlockPlacedByEvent, PlayerRef, PlayerToggleFlightEvent, RecipeInput,
-    RegisterCommandsEvent, Registrar, RegistrationContext, RunModCommandEvent, ServerHost,
-    ServerTickEvent, SpawnReason, Tag, Text, UseItemOnBlockEvent, UsePhase, fluid_util,
+    LivingFallEvent, LoopContext, MobCategory, MobSpawnPlacementCheckEvent, ModContainer,
+    ModEnergyBuffer, ModFluidTanks, NeighbourUpdate, OnBlockPlacedByEvent, PlayerRef,
+    PlayerToggleFlightEvent, RecipeInput, RegisterCommandsEvent, Registrar, RegistrationContext,
+    RunModCommandEvent, ServerHost, ServerTickEvent, SpawnCheck, SpawnReason, Tag, Text,
+    UseItemOnBlockEvent, UsePhase, fluid_util,
 };
 use std::sync::{Mutex, OnceLock};
 
@@ -73,23 +74,24 @@ use runtime::{
     ENVIRONMENTAL_MOB_MULTIPLIER, ENVIRONMENTAL_RECEIVE, FEATHERFALLING_BUFF_TICKS,
     FEATHERFALLINGPLUS_BUFF_TICKS, FLIGHT_BUFF_TICKS, GHOST_INPUT, GHOST_RESULT, HIGH_YIELD,
     InvCheckerData, LOW_YIELD, LogicInputs, LogicTable, MATTER_STORAGE, MAX_BEAM_DISTANCE,
-    MatterSource, MobRecipe, NOTELEPORT_AREA_GRACE_TICKS, NoTeleportArea, RECEIVER_CAPACITY,
-    RECEIVER_RECEIVE, RF_PER_TICK, RedstoneChannels, SENSOR_OFF, SENSOR_ON, SPAWNER_CAPACITY,
-    SPAWNER_RECEIVE, SensorKind, SequencerData, SequencerMode, SequencerState, Speed,
-    TRANSMITTER_CAPACITY, TRANSMITTER_RECEIVE, Tank, TimerData, TimerState, add_matter,
-    analog_branch, analog_neighbours, analog_output, analyzer_due, analyzer_status, beam_due,
-    beam_reach, beam_send, bucket_click, carried, check_output, clamped, counter_signal,
-    counter_tick as run_counter_tick, environmental_affected, environmental_default_maxy,
-    environmental_default_miny, environmental_default_mode, environmental_default_radius,
-    environmental_due, environmental_effects, environmental_in_area, environmental_module_total,
+    MatterSource, MobRecipe, NOTELEPORT_AREA_GRACE_TICKS, NoTeleportArea,
+    PEACEFUL_AREA_GRACE_TICKS, RECEIVER_CAPACITY, RECEIVER_RECEIVE, RF_PER_TICK, RedstoneChannels,
+    SENSOR_OFF, SENSOR_ON, SPAWNER_CAPACITY, SPAWNER_RECEIVE, SensorKind, SequencerData,
+    SequencerMode, SequencerState, Speed, TRANSMITTER_CAPACITY, TRANSMITTER_RECEIVE, Tank,
+    TimerData, TimerState, add_matter, analog_branch, analog_neighbours, analog_output,
+    analyzer_due, analyzer_status, beam_due, beam_reach, beam_send, bucket_click, carried,
+    check_output, clamped, counter_signal, counter_tick as run_counter_tick,
+    environmental_affected, environmental_default_maxy, environmental_default_miny,
+    environmental_default_mode, environmental_default_radius, environmental_due,
+    environmental_effects, environmental_in_area, environmental_module_total,
     environmental_rf_needed, environmental_volume, featherfalling_fall, fill_level,
     flight_granted_may_fly, flight_restored_may_fly, format_channels, in_beam,
     invchecker_countdown, invchecker_due, invchecker_signal, logic_cell, logic_neighbours,
-    logic_output, noteleport_vetoed, parse_channels, placements, plan, receiver_output,
-    receiver_ready, recipe_for, result_range, rising_edge, sensor_due, sensor_front, sensor_sees,
-    sensor_signal, sequencer_tick as run_sequencer_tick, spawn_at, spawn_cycle, spend, start_cost,
-    start_time, steps, timer_signal, timer_tick as run_timer_tick, transmitter_update,
-    wire_forward, wire_loop_allows, wire_output, wire_source,
+    logic_output, noteleport_vetoed, parse_channels, peaceful_spawn_refused, placements, plan,
+    receiver_output, receiver_ready, recipe_for, result_range, rising_edge, sensor_due,
+    sensor_front, sensor_sees, sensor_signal, sequencer_tick as run_sequencer_tick, spawn_at,
+    spawn_cycle, spend, start_cost, start_time, steps, timer_signal, timer_tick as run_timer_tick,
+    transmitter_update, wire_forward, wire_loop_allows, wire_output, wire_source,
 };
 
 /// The tank block and its item (`TankModule.TANK`).
@@ -591,6 +593,13 @@ const ENV_FLIGHT_MODULE: &str = "rftoolsutility:flight_module";
 /// `NoTeleportEModule.tick`, and the cache in [`NOTELEPORT_AREAS`] the two teleport
 /// hooks consult.
 const ENV_NOTELEPORT_MODULE: &str = "rftoolsutility:noteleport_module";
+/// Slice 40: `EnvironmentalControllerItem.createPeacefulModule()` — the last
+/// `BuffEModule` (not a potion effect) at the declared 0.001 FE/tick/volume
+/// (upstream's `getRfPerTick` defect returns the regen rate; see the runtime).
+/// Its sprout is `PeacefulAreaManager.markArea`, called on every active tick by
+/// `PeacefulEModule.tick`, and the cache in [`PEACEFUL_AREAS`] the spawn-check
+/// hook consults.
+const ENV_PEACEFUL_MODULE: &str = "rftoolsutility:peaceful_module";
 /// The saved `EnvironmentalData` fields and the tick state the jar keeps beside the energy and
 /// items (`EnvironmentalControllerTileEntity.saveAdditional`): radius, bounds, mode, the player
 /// blacklist/whitelist, its `active` flag, the power timeout and the module's own cadence.
@@ -879,6 +888,65 @@ fn noteleport_area_veto(
         is_enemy,
         player_name,
     )
+}
+
+/// Slice 40: the marked peaceful areas (`PeacefulAreaManager.areas`), one per
+/// controller position — the slice-39 cache cloned for the spawn veto. Upstream
+/// stamps each area with the wall-clock time it was last touched and revalidates
+/// a stale (>10 s) entry against the live controller; the port's countdown is
+/// that window in ticks (`PEACEFUL_AREA_GRACE_TICKS`), decremented once per
+/// controller block-entity tick and refreshed by `mark_peaceful_area` on every
+/// active tick, as `PeacefulEModule.tick` marks every tick upstream. Keyed by
+/// block position alone (dimension-blind, the slice-39 simplification carried
+/// over; upstream keys by `GlobalPos` and checks the dimension).
+static PEACEFUL_AREAS: Mutex<std::collections::BTreeMap<[i32; 3], MarkedArea>> =
+    Mutex::new(std::collections::BTreeMap::new());
+
+/// `PeacefulAreaManager.markArea`: register (or refresh) one controller's area
+/// with a full grace countdown. The peaceful rule names no mode or player list,
+/// so neither is stored.
+fn mark_peaceful_area(pos: [i32; 3], radius: i32, miny: i32, maxy: i32) {
+    let area = NoTeleportArea {
+        pos,
+        radius,
+        miny,
+        maxy,
+        mode: "all".to_owned(),
+        players: Vec::new(),
+    };
+    PEACEFUL_AREAS
+        .lock()
+        .expect("the peaceful area cache is never poisoned")
+        .insert(
+            pos,
+            MarkedArea {
+                area,
+                ticks: PEACEFUL_AREA_GRACE_TICKS,
+            },
+        );
+}
+
+/// One controller tick of the peaceful area countdowns (the slice-39 placement).
+fn tick_peaceful_areas() {
+    PEACEFUL_AREAS
+        .lock()
+        .expect("the peaceful area cache is never poisoned")
+        .retain(|_, marked| {
+            marked.ticks -= 1;
+            marked.ticks > 0
+        });
+}
+
+/// `ForgeEventHandlers.onEntitySpawnEvent` over the marked areas: the pure
+/// refusal rule (`peaceful_spawn_refused`) against a snapshot of the cache.
+fn peaceful_area_refuses(kind: &str, pos: [i32; 3]) -> bool {
+    let areas: Vec<NoTeleportArea> = PEACEFUL_AREAS
+        .lock()
+        .expect("the peaceful area cache is never poisoned")
+        .values()
+        .map(|marked| marked.area.clone())
+        .collect();
+    peaceful_spawn_refused(&areas, kind, pos)
 }
 
 /// One recipe the crafter was taught (`CrafterData.recipes[i]`): the engine recipe it names
@@ -4323,6 +4391,8 @@ fn environmental_module_ids(host: &dyn Host, slots: &[Option<ItemStack>]) -> Vec
                 Some("flight")
             } else if id == ENV_NOTELEPORT_MODULE {
                 Some("noteleport")
+            } else if id == ENV_PEACEFUL_MODULE {
+                Some("peaceful")
             } else {
                 None
             }
@@ -4362,6 +4432,8 @@ fn environmental_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEven
     // Slice 39: the marked-area countdowns run here too, once per controller tick;
     // `mark_noteleport_area` below refreshes a live area's grace every active tick.
     tick_noteleport_areas();
+    // Slice 40: the peaceful area countdown likewise (slice-36 placement).
+    tick_peaceful_areas();
     // Slice 38: an expired flight buff restores the player's saved `may_fly` (or
     // true for a creative player) here, in the same tick that expired it, through
     // the stamped `set_abilities` handle — upstream's performBuffs expiry branch.
@@ -4439,6 +4511,11 @@ fn environmental_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEven
     if modules.contains(&"noteleport") {
         let names = read_text(&event.entity.nbt, KEY_ENV_PLAYERS).unwrap_or_default();
         mark_noteleport_area(pos, radius, miny, maxy, &mode, &names);
+    }
+    // Slice 40: `PeacefulEModule.tick` marks its area on every active tick too, so
+    // the spawn refusal is live between the 180-tick buff cadence applications.
+    if modules.contains(&"peaceful") {
+        mark_peaceful_area(pos, radius, miny, maxy);
     }
     let (ticks, due) = if read_flag(&event.entity.nbt, KEY_ENV_MODULE_ACTIVE) {
         environmental_due(read_int_or(&event.entity.nbt, KEY_ENV_TICKS, 1))
@@ -5065,6 +5142,9 @@ impl Hooks for Mod {
         // Slice 39: noteleport is likewise a BuffEModule with no potion and no effect
         // key; the two teleport hooks' cancel branches are its whole surface.
         r.item_key(ENV_NOTELEPORT_MODULE);
+        // Slice 40: peaceful is likewise a BuffEModule with no potion and no effect
+        // key; the spawn-placement check's Fail branch is its whole surface.
+        r.item_key(ENV_PEACEFUL_MODULE);
         // The carried regeneration-module recipe names this serializer; registering it as a data
         // kind (not a grid recipe) is what lets the game load the jar's file at all.
         r.register_crafting_recipe_serializer("rftoolsutility:syringe", SyringeRecipeKind);
@@ -5261,6 +5341,24 @@ impl Hooks for Mod {
             return Flow::Cancel;
         }
         Flow::Continue
+    }
+
+    /// Slice 40: `ForgeEventHandlers.onEntitySpawnEvent` (registered with the
+    /// spawn canceler as `ModSetup` does) — an `Enemy` whose spawn position lies
+    /// in a marked peaceful area is refused. The pin's placement check honours
+    /// the write-back: `Fail` maps to `false` after the hook returns
+    /// (`mobs/natural_spawning.rs`), and every `checkSpawnRules` caller drops
+    /// the spawn on `false`. The hook carries no classification handle, so the
+    /// enemy test is the runtime's kind list.
+    fn mob_spawn_placement_check(
+        &self,
+        _host: &dyn Host,
+        event: &mut MobSpawnPlacementCheckEvent<'_>,
+    ) {
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        if peaceful_area_refuses(event.kind, pos) {
+            *event.result = SpawnCheck::Fail;
+        }
     }
 
     /// `BlockDropsEvent`: a broken tank's own item carries the tank's contents, so placing the

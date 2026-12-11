@@ -8568,3 +8568,279 @@ inside) while the same attempt outside spawns (parsed hostile present);
 If the spawn-check `Fail` write-back is not honoured, stop as
 `blocked(peaceful-spawn-veto-not-honoured)` and name the next family from the
 remaining gap list.
+
+## Slice 40 — the peaceful module (0.2.40, 2026-12-11, SDK 11cd443)
+
+The eighteenth distinct environmental module item and the **last `BuffEModule`**:
+slice 39's `## Next slice` named `peaceful_module` verbatim, and the BuffE gate
+sequence (featherfalling 36, featherfallingplus 37, flight 38, noteleport 39,
+peaceful 40) is now complete. **Pin:** Horizon
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`, horizon-mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, mod API `0.2`, game 26.3.
+**Version 0.2.40.** Twenty-one module items over twelve distinct potion ids.
+
+### Gate first (mob_spawn_placement_check Fail write-back — honoured, with citations)
+
+Read provably in the pin before any edit (full record:
+`../_shared/evidence/rftoolsutility/repin-11cd443/slice40-spawn-gate.log`):
+
+- `hook:mob_spawn_placement_check` — `crates/horizon-mod-vocab/src/hooks/mob_spawn_checks.rs:4,15-24`:
+  server, `contract = "listen"`, read host; `dimension`, `kind`, `reason`, `pos`,
+  `default_result`, `level`, `spawner`, mutable `result: &mut SpawnCheck` starting
+  at `Default`. The doc states it runs wherever the game calls `checkSpawnRules`
+  (natural spawning, sieges, patrols, reinforcements, spawners, trial spawners)
+  and is **not** told of `/summon` or spawn eggs.
+- Dispatcher writes `result` through to every listened hook
+  (`crates/horizon-client/src/game/native_hooks/mob_spawn_checks.rs:10-15`;
+  generated dispatch at `mod_api_generated.rs:18047-18049`).
+- The caller honours `Fail`: `crates/horizon-client/src/game/mobs/natural_spawning.rs:490-494`
+  maps `Succeed => true`, `Fail => false`, `_ => vanilla`; and
+  `crates/horizon-client/src/mobs/spawn_rules.rs:321-338` runs the vanilla
+  predicate first, then `l.placement_check(entity, reason, at, vanilla)` — so a
+  `Fail` overrides even a true vanilla answer. The spawner caller drops the
+  attempt on `false` (`crates/horizon-client/src/mobs/spawner.rs:532-536`).
+
+So the gate is **honoured**; no `blocked(peaceful-spawncheck-not-honoured)`
+fallback was needed. In game (below), the inside zombie spawner produced 0
+zombies in 1200 ticks (parsed type-filtered count) while the same spawner
+outside spawned 2–3 parsed zombies — the write-back is measured, not just read.
+Classification: the hook carries only `kind: &str` (no classification handle —
+`entity_classification` takes an `EntityRef`, `host/entities.rs:171`, and an
+unspawned kind has none), so the enemy test is the runtime's kind list
+(`peaceful_is_enemy`), recorded as a deviation below.
+
+### Upstream defects fixed
+
+- **`PeacefulEModule.getRfPerTick()` charges the wrong module's rate.** The
+  declared peaceful cost is `PEACEFUL_RFPERTICK` (`peacefulRFPerTick` default
+  **0.001**, `EnvironmentalConfiguration.java:81-83`), which
+  `createPeacefulModule()` passes (`EnvironmentalControllerItem.java:128-130`).
+  But the override returns `REGENERATION_RFPERTICK` instead
+  (`PeacefulEModule.java:17-20`, default **0.0015**,
+  `EnvironmentalConfiguration.java:84-86`) — so the artefact charges the
+  regeneration rate for the peaceful module. **The port charges the declared
+  0.001** (`PEACEFUL_RF_PER_TICK`), giving trunc `(int)(0.001 × 6283) = 6`
+  instead of the defective 9. **What a user would notice:** the peaceful module
+  costs 6 (seven-slot `rf=140`, alone `rf=12`) rather than 9 (146/18); the
+  divisor is invisible in game except through the buffer readout, which the leg
+  asserts. Worth an upstream report; not filed (the orchestrator decides).
+
+### The artefact's exact numbers (re-derived at dispatch from `f799314`, not trusted)
+
+| Number | Value | Source |
+|---|---|---|
+| module | `PeacefulEModule` via `createPeacefulModule()` (no availability flag) | `EnvironmentalControllerItem.java:128-130` at `f799314` |
+| declared cost | 0.001 FE/tick/volume | `EnvironmentalConfiguration.java:81-83` |
+| defective cost | 0.0015 (regeneration) returned by `getRfPerTick()` | `PeacefulEModule.java:19`; `EnvironmentalConfiguration.java:84-86` |
+| area marking | `markArea(GlobalPos, radius, miny, maxy)` on every active tick when active | `PeacefulEModule.java:23-30` |
+| refusal rule | cancel an `Enemy` whose truncated block position is in a marked area — **no affected-entity test** | `ForgeEventHandlers.java:237-248` (registered `ModSetup.java:21`); `PeacefulAreaManager.java:30-77` |
+| area test | same dimension; integer y in `miny..=maxy`; horizontal sqdist strictly `< radius²` | `PeacefulAreaManager.java:119-132` |
+| staleness | area untouched for 10 s is revalidated against the live controller, else removed | `PeacefulAreaManager.java:36,44-71` |
+| per-module truncation | `(int)(0.001 × 6283)` = **6** | volume 6283 (radius 20, y 100..104) |
+| module slots | **7** | `ENV_MODULES = 7` |
+| recipe | syringe kind over an iron-golem syringe: `fSf`/`EPE`/`fEf` (`f` = iron block, `E` = infused enderpearl, `S` = syringe, `P` = moduleplus template) | `EnvironmentalModule.java:427-435`; jar `data/rftoolsutility/recipe/peaceful_module.json` |
+
+Registration order re-derived (`EnvironmentalModule.java:70` registers
+`PEACEFUL_MODULE`). Jar lang: "This module prevents hostile mob spawning when
+used in the environmental controller". Seven-slot set with peaceful replacing
+poison: `6+28+6+6+6+12+6 = 70`, `MODE_ALL` ×2 → **140** (the defective rate
+would read 146). Alone: `6 × 2 = 12` (defective: 18). **Area-test difference
+from slice 39, stated with citations:** the shape is identical to
+`NoTeleportArea.in` (y band inclusive, strict `< radius²`, truncated block
+position — the hook's `pos` is already integral), but the peaceful rule has
+**no** `isEntityAffected` condition: `isPeaceful` consults only the marked
+areas (`PeacefulAreaManager.java:30-77`), so a hostile-mode controller's area
+refuses enemy spawns exactly as an all-mode one does (unit-tested).
+
+### What it does
+
+- **Runtime** (`src/runtime.rs`): `PEACEFUL_RF_PER_TICK = 0.001`,
+  `PEACEFUL_AREA_GRACE_TICKS = 200` (upstream's 10-second touch window), a
+  `"peaceful"` row in `environmental_module` (no potion named), `peaceful_is_enemy`
+  (the 40 vanilla `Enemy` kinds), `peaceful_area_contains` and
+  `peaceful_spawn_refused` (enemy ∧ in any marked area). Three tests assert the
+  declared-cost/no-potion row + 6/70/140/12 arithmetic (the red leg ran the row
+  at the defective 0.0015 first), the refusal rule (inside/outside, non-enemy
+  untouched, no mode test, y-band edges, strict boundary), and that no potion
+  effect is added.
+- **Glue** (`src/lib.rs`): `ENV_PEACEFUL_MODULE` item→`"peaceful"` arm; the
+  controller's block-entity tick refreshes a marked area on every active tick
+  while peaceful is installed and powered (slice-39 cache cloned as
+  `PEACEFUL_AREAS`, countdown in the same BE tick, slice-36 placement);
+  `mob_spawn_placement_check` answers `SpawnCheck::Fail` on refusal.
+- **Content**: `tools/assemble_content.py` carries the jar's model, texture,
+  syringe recipe (inert data over `rftoolsutility:syringe`/`moduleplus_template`/
+  `rftoolsbase:infused_enderpearl`/`minecraft:iron_block`), advancement, item
+  definition, `horizon/item` declaration, creative-tab entry and lang lines.
+- **Leg**: `tools/e2e-environmental21.sh`, environmental20 cloned and rewired
+  (peaceful in slot 0 → `rf=140`; then peaceful alone → vanilla zombie spawner
+  inside (0 parsed zombies in 1200 ticks) vs outside (parsed zombies), cow
+  spawner inside still spawns; `SELFTEST_AT=environmental21`).
+
+### Deviations and content adaptations
+
+- **Declared cost charged, defect fixed** (above) — the one behavioural
+  divergence from the artefact, and the point of the slice.
+- **Kind-list enemy classification.** Upstream tests `entity instanceof Enemy`;
+  the hook carries only a kind string, so the port names the 40 vanilla enemy
+  kinds. A modded `Enemy` kind outside that list is not refused (recorded gap,
+  `blocked(enemy-kind-classification)` if a future pin surface appears).
+- **No per-player buff countdown.** Upstream's `BuffEModule.tick` also grants
+  `BUFF_PEACEFUL` on its 180-tick cadence, but the refusal never reads that
+  buff: `onEntitySpawnEvent` consults the marked areas only, so a spawn deep
+  inside the area is refused regardless of players. The port carries only the
+  area cache (as slice 39 did for noteleport).
+- **Dimension-blind area key.** Upstream keys by `GlobalPos` and checks the
+  dimension in `in`; the port keys by block position alone (the slice-39
+  simplification carried over). With several controllers the countdown also
+  runs once per controller tick — inherited from slices 36–39.
+- **Area grace instead of wall-clock revalidation**, as slice 39: a 200-tick
+  countdown lapses an unrefreshed area outright; an active controller refreshes
+  every tick, so the two agree wherever the harness can observe them.
+- **No new upstream defect is adopted.** Twenty-one module items now carry
+  twelve distinct potion ids; the **`BuffEModule` family is complete** —
+  featherfalling (36), featherfallingplus (37), flight (38), noteleport (39)
+  and peaceful (40) are all carried.
+
+### Red → green (unit, verbatim)
+
+```
+test runtime::tests::peaceful_refuses_only_enemy_spawns_inside_a_marked_area ... FAILED
+  panicked at src/runtime.rs:2155:5: not yet implemented: slice 40 peaceful spawn refusal
+test runtime::tests::the_peaceful_module_pays_its_declared_cost_and_names_no_potion ... FAILED
+  assertion left == right failed: left: Some((0, 0.0015))  right: Some((0, 0.001))
+test result: FAILED. 1 passed; 2 failed        (slice40-red.log, exit 101)
+```
+
+The first failure is the veto stub; the second is the defect pinned directly —
+the row ran at upstream's defective regen rate 0.0015 and the test demands the
+declared 0.001. (The third new test, `peaceful_adds_no_potion_effect`, already
+passed against the stub row — recorded honestly, not hidden.) Green:
+`slice40-green.log`, exit 0; full suite **252 passed; 0 failed** (249 + 3 new).
+
+### Gate lines
+
+```
+$ cargo test --offline                                    252 passed; 0 failed          (build-slot rfu-40-test, exit 0)
+$ cargo clippy --all-targets --offline -- -D warnings     0 warnings (fmt --check clean) (build-slot rfu-40-clippy, exit 0)
+$ cargo horizon-mod build                                 Built ./target/horizon-mod/rftoolsutility.hmod (SDK 11cd443, twice, identical sha)
+$ cargo horizon-mod check rftoolsutility.hmod             rftoolsutility 0.2.40 (native-mod, format native-1/11cd4438f…/e59da909…, for 26.3)
+$ cargo horizon-mod fits … --build 11cd4438f…             11cd443  made for
+$ python3 ports/tools/verify-sdk-package.py rftoolsutility      1/1 package(s) verified
+```
+
+`HORIZON_SDK_BASE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite/ports/_shared/sdk/11cd443/channel`
+was exported for the `check`/`fits` call (scoped local lease, `BUILD_LOCAL=1` only
+there and for the `cargo fmt`/e2e legs whose scripts name absolute paths; all compile
+steps remote-forwarded with `BUILD_LOCAL` unset). Evidence logs:
+`../_shared/evidence/rftoolsutility/repin-11cd443/slice40-{red,green,sdk-test,clippy,fmt,build,build2,check-fits,verify-sdk,launcher-build,spawn-gate}.log`.
+The root `../_shared/evidence/rftoolsutility/sdk-test.log` that
+`verify-sdk-package.py` reads first was refreshed from this slice's full-suite
+log, so its `tests` line reads the current 252. The launcher game build compiled
+the new hook against the pinned prebuilt game (`slice40-launcher-build.log`, exit 0).
+
+Evidence notes: the canonical slice-31 selftest log (`e2e-0.2.31-selftest.log`,
+sha256 `93f05120…`, 17,152 B, trailing `EXIT:1`) was found **0 bytes again**
+during this slice (the recurrence slices 31–39 recorded; remote pulls zero it)
+and restored verbatim from the guard copy
+(`../e2e-guard/rftoolsutility-20261210-201038-552867.log`, identical sha256) —
+twice in this slice, checked again at the acceptance gate. No evidence deleted.
+Three earlier default-leg attempts are kept as `slice40-e2e-red{1,2,3}-*.log`:
+the cow differential's root causes were measured in game (spawner delay cycles
+spanning the first poll window; the unlit End arena failing
+`isBrightEnoughToSpawn`; and 26.3's `animals_spawnable_on` holding only
+`minecraft:grass_block`, not dirt) and fixed in the harness, never in the port.
+
+### In game (evidence under `../_shared/evidence/rftoolsutility/repin-11cd443/`)
+
+`tools/e2e-environmental21.sh` on the launcher-built game (slice40-launcher-build.log,
+exit 0), one lease per leg, every log ending with its exit.
+
+| log | verdict |
+|---|---|
+| `e2e-0.2.40-default.log` | **PASS**, `EXIT:0` — EN21-0–EN21-4 |
+| `e2e-0.2.40-selftest.log` | **FAIL: SELFTEST environmental21: the inside zombie spawner produced 0 zombies in 1200 ticks, refused as the artefact requires, expected the assertion inverted**, `EXIT:1` |
+
+Parsed transcript (radius 20, y 100..104 → volume 6283); every claim is a
+nonce-pinned field or a parsed `ctl entities` count:
+
+```
+EN21-0: energy=0/500000 active=false mode=all radius=20 miny=100 maxy=104 rf=0 modules=0 effects=none nonce=1
+EN21-1: rf=378 modules=7 effects=minecraft:poison@1,minecraft:regeneration@2,…,minecraft:water_breathing@0 nonce=2
+EN21-2: rf=140 modules=7 effects=minecraft:regeneration@2,…,minecraft:water_breathing@0 nonce=3
+        the buffer fell 10220 FE = 73 x 140 FE/tick over 65 ticks (238 less per tick than the poison baseline)
+EN21-3: peaceful alone rf=12 modules=1 effects=none nonce=5;
+        inside zombie spawner (204,101,4): parsed zombie count within 16 = 0 after 1200 ticks, entities=[];
+        outside zombie spawner (230,101,4): parsed zombie count = 2, entities include {"type":"minecraft:zombie","pos":[230.46,101.0,2.63],…};
+        inside cow spawner (204,101,-4, grass + glowstone): parsed cow count = 1, {"type":"minecraft:cow","pos":[202.28,101.0,-5.12],…}
+EN21-4: give rftoolsutility:not_a_module -> rc=1, "unknown item rftoolsutility:not_a_module"
+```
+
+`SELFTEST=1` inverts the inside-refusal assertion at EN21-3 and fails as
+designed (`FAIL: SELFTEST environmental21…`, `EXIT:1`), so EN21-3 can fail. No
+screenshot oracle exists for this leg (headless `--headless`, no rendered output
+to look at); the claims are the parsed `effects=`/`rf=` readouts and the parsed
+type-filtered `ctl entities` lists, stated explicitly rather than claimed as a
+visual check. Prior environmental legs (EN20 etc.) are unchanged by this slice
+and stay green under `check-e2e-logs.py --strict`.
+
+### Coverage after slice 40
+
+| family | status |
+|---|---|
+| `rftoolsutility:environmental_controller` (block, item, recipe, advancement, loot, texture) | tested — EN21-0: placed/read back; EN21-4: unknown id refused |
+| `rftoolsutility:peaceful_module` (**BuffEModule, marked-area spawn refusal, declared 0.001**) | tested — EN21-2 (`rf=140`, no potion named, buffer 73×140) and EN21-3 (alone `rf=12`; inside zombie spawner parsed 0 zombies in 1200 ticks, outside spawner parsed 2 zombies, inside cow spawner parsed 1 cow) |
+| `peaceful` enemy classification for modded kinds | `blocked(enemy-kind-classification)` — the hook carries a kind string and no classification handle; the 40 vanilla enemy kinds are named in the runtime |
+| `rftoolsutility:noteleport_module` (**BuffEModule, marked-area teleport veto, 0.002**) | tested — slice 39 EN20 leg (unchanged by this slice) |
+| `rftoolsutility:flight_module` (**BuffEModule, abilities.mayfly write/read-back, 0.004**) | tested — slice 38 EN19 leg (unchanged) |
+| `rftoolsutility:featherfallingplus_module` / `featherfalling_module` (**0.003/0.001**) | tested — slices 37/36 EN18/EN17 legs (unchanged) |
+| `rftoolsutility:regeneration_module` / `regenerationplus_module` | tested — EN21-1–EN21-2: one id at amplifier 2 while both are present |
+| `rftoolsutility:haste_module`, `nightvision_module`, `luck_module`, `waterbreathing_module`, `poison_module` | tested — EN21-1–EN21-2: their distinct ids at amplifiers 0/0/0/0/1 in the same readout |
+| `rftoolsutility:glowing_module`, `blindness_module`, `slowness_module` | tested — slices 28/29/31 EN9/EN10/EN12 legs (unchanged) |
+| the 500,000 FE buffer, 20,000/tick fill and volume-scaled FE/tick | tested — EN21-2: 73×140; EN21-1: 378 restored |
+| the 7-slot module inventory, seven modules at once and the power timeout | tested — `modules=0/7/7/1`, `rf=0/378/140/12` |
+| the 180-tick cadence, 540-tick duration and six modes | exercised by slice 20's leg + unit rules (unchanged); peaceful area refreshed every active tick proved by the refusal being live at both spawners |
+| the player's own full effect list from stamped `LivingRef::effects` | tested — EN21-0 (`none`) through EN21-2 (six ids, none for peaceful); formatter unit test |
+| distinct-id `PotionEffectModule`s | **closed** — all twelve distinct ids carried (16 module items); none remains |
+| `+` second-amplifier potion variants (`regenerationplus_module`, `hasteplus_module`, `saturationplus_module`, `speedplus_module`) | **closed** — all four tested strongest-wins (slices 21/33/34/35) |
+| `BuffEModule`s (`featherfalling_module`, `featherfallingplus_module`, `flight_module`, `noteleport_module`, `peaceful_module`) | **closed** — all five carried (slices 36–40), each through its own stamped surface (`living_fall`, abilities write, teleport veto, spawn-check Fail); none remains |
+| the GUI, the syringe item and `EnvironmentalRenderer` | not ported (a menu / a missing item / a renderer) |
+| a `rftoolsbase:` recipe craft | `blocked(rftoolsbase:machine_frame)` — the parent port's items; the e2e gives the modules |
+
+Skills: superpowers/using-superpowers, writing-plans, test-driven-development, systematic-debugging, verification-before-completion; BeautifulRust/rust-best-practices (rust-review and rust-port did not apply: this is an additive clean-room module on an existing rule, neither an audit nor a translation)
+
+### Artifact
+
+| File | Size | SHA-256 | Entries |
+|---|---:|---|---:|
+| `rftoolsutility.hmod` (port root) | 339,684 B | `d6c3a0c5cc249b4897996b72f7153dee3c55aad7d571c2d559edbab77591f919` | 460 |
+
+Built twice with `rm -f Cargo.lock` before each (`cmp` identical — same
+sha256), **no packed `Cargo.lock`**. `check` names `11cd4438f…`/`e59da909…`,
+`fits --build 11cd4438f…` → `11cd443 made for`, `verify-sdk-package.py rftoolsutility`
+→ **1/1**.
+
+## Next slice
+
+The `BuffEModule` family is **complete** (slices 36–40) and the environmental
+controller's remaining recorded families are the GUI, the syringe item and
+`EnvironmentalRenderer` (coverage table above). The next recorded gap family
+from the port's gap list is the teleporter family's **`charged_porter`**
+(`## Gaps (the rest of the mod)` → Teleporters: `charged_porter`,
+`advanced_charged_porter`, `teleport_probe`, …): an energy item
+(`ChargedPorterItem`, `modules/teleporter/items/porter/ChargedPorterItem.java`)
+carrying stored teleport destinations (`ChargedPorterData`) for receivers the
+slice-9 teleporter family already dials. Gate first on whether the slice-9
+destination/receiver surface can carry a target + energy charge on the item
+(component type + the existing receiver registry), classifying the tier as
+**machines** (item energy buffer + destination state, the shape the matter
+transmitter family already proves).
+
+Concrete `ctl` check: charged porter given energy and a dialed receiver target
+through the harness command; a survival player using it is parsed (`ctl state`)
+at the receiver's coordinate with the charge spent, while an uncharged or
+target-less porter leaves the parsed position unchanged;
+`SELFTEST_AT=<leg>` inverts the charged-teleport assertion to `EXIT:1`. If the
+destination surface cannot ride the item, stop as
+`blocked(chargedporter-destination-surface)` and name the next family from the
+gap list (the syringe item / `EnvironmentalRenderer` rows above).

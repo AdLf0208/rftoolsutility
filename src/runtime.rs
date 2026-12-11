@@ -2122,6 +2122,93 @@ pub fn flight_restored_may_fly(old_allow: bool, instabuild: bool) -> bool {
 /// noteleport module. The artefact's `createNoteleportModule()` passes no availability
 /// flag, so there is no config boolean to bake.
 pub const NOTELEPORT_RF_PER_TICK: f32 = 0.002;
+/// Slice 40: `EnvironmentalConfiguration.PEACEFUL_RFPERTICK`
+/// (`peacefulRFPerTick`, default 0.001) — FE per tick per unit of volume for the
+/// peaceful module, the rate `createPeacefulModule()` declares. Upstream's
+/// `PeacefulEModule.getRfPerTick()` instead returns the regeneration rate
+/// (0.0015); the port charges the declared peaceful rate (recorded defect).
+pub const PEACEFUL_RF_PER_TICK: f32 = 0.001;
+/// Slice 40: `PeacefulAreaManager.isPeaceful` discards an area that has not been
+/// touched for 10 seconds; the port's area countdown is that window in ticks,
+/// refreshed on every active controller tick (`PeacefulEModule.tick`).
+pub const PEACEFUL_AREA_GRACE_TICKS: i32 = 200;
+
+/// Slice 40: whether a kind is a vanilla `Enemy` — `ForgeEventHandlers.onEntitySpawnEvent`
+/// refuses only `Enemy` entities in a peaceful area. The spawn-check hook carries a
+/// kind string and no classification handle, so the vanilla enemy kinds are named
+/// here (the pin's not-allowed-in-peaceful table plus piglin and shulker, both
+/// `Enemy` upstream).
+#[must_use]
+pub fn peaceful_is_enemy(kind: &str) -> bool {
+    matches!(
+        kind,
+        "minecraft:blaze"
+            | "minecraft:bogged"
+            | "minecraft:breeze"
+            | "minecraft:cave_spider"
+            | "minecraft:creaking"
+            | "minecraft:creeper"
+            | "minecraft:drowned"
+            | "minecraft:elder_guardian"
+            | "minecraft:enderman"
+            | "minecraft:endermite"
+            | "minecraft:evoker"
+            | "minecraft:ghast"
+            | "minecraft:giant"
+            | "minecraft:guardian"
+            | "minecraft:hoglin"
+            | "minecraft:husk"
+            | "minecraft:illusioner"
+            | "minecraft:magma_cube"
+            | "minecraft:parched"
+            | "minecraft:phantom"
+            | "minecraft:piglin"
+            | "minecraft:piglin_brute"
+            | "minecraft:pillager"
+            | "minecraft:ravager"
+            | "minecraft:shulker"
+            | "minecraft:silverfish"
+            | "minecraft:skeleton"
+            | "minecraft:slime"
+            | "minecraft:spider"
+            | "minecraft:stray"
+            | "minecraft:vex"
+            | "minecraft:vindicator"
+            | "minecraft:warden"
+            | "minecraft:witch"
+            | "minecraft:wither"
+            | "minecraft:wither_skeleton"
+            | "minecraft:zoglin"
+            | "minecraft:zombie"
+            | "minecraft:zombie_villager"
+            | "minecraft:zombified_piglin"
+    )
+}
+
+/// Slice 40: `onEntitySpawnEvent` over the marked areas: an enemy spawn inside a
+/// marked area is refused; anything else stands. Unlike the noteleport veto there
+/// is no affected-entity (mode/player) test — `isPeaceful` consults only the area.
+#[must_use]
+pub fn peaceful_spawn_refused(areas: &[NoTeleportArea], kind: &str, pos: [i32; 3]) -> bool {
+    peaceful_is_enemy(kind) && areas.iter().any(|area| peaceful_area_contains(area, pos))
+}
+
+/// Slice 40: `PeacefulAreaManager.PeacefulArea.in` on a block position (the hook's
+/// `pos` is already integral, where upstream truncates the entity's coordinates):
+/// the y must lie in `miny..=maxy` and the horizontal squared distance from the
+/// controller's block position strictly below `radius²` — the same test shape as
+/// the noteleport area, minus its affected-entity condition.
+#[must_use]
+pub fn peaceful_area_contains(area: &NoTeleportArea, pos: [i32; 3]) -> bool {
+    if pos[1] < area.miny || pos[1] > area.maxy {
+        return false;
+    }
+    let dx = i64::from(pos[0] - area.pos[0]);
+    let dz = i64::from(pos[2] - area.pos[2]);
+    let radius = i64::from(area.radius);
+    dx * dx + dz * dz < radius * radius
+}
+
 /// Slice 39: `NoTeleportAreaManager.isTeleportPrevented` discards an area that has not
 /// been touched for 10 seconds (`System.currentTimeMillis() - 10000`); the port's area
 /// countdown is that window in ticks, refreshed on every active controller tick.
@@ -2209,6 +2296,10 @@ pub fn environmental_module(id: &str) -> Option<(i32, f32)> {
         // Slice 39: noteleport — same BuffEModule shape, 0.002, no potion named; its
         // veto is the marked-area rule the controller tick feeds.
         "noteleport" => Some((0, NOTELEPORT_RF_PER_TICK)),
+        // Slice 40: peaceful — a BuffEModule, 0.001 declared, no potion named.
+        // (Upstream's `getRfPerTick` returns the regen rate 0.0015 instead; the
+        // port charges the declared peaceful rate — see `PEACEFUL_RF_PER_TICK`.)
+        "peaceful" => Some((0, PEACEFUL_RF_PER_TICK)),
         _ => None,
     }
 }
@@ -5980,6 +6071,137 @@ mod tests {
         );
         assert_eq!(
             environmental_effects(&["noteleport"]),
+            Vec::<(&str, i32)>::new()
+        );
+    }
+
+    // Slice 40: peaceful is the last BuffEModule. Its declared rate is the
+    // peaceful 0.001 (EnvironmentalConfiguration.java:81-83, passed by
+    // createPeacefulModule, EnvironmentalControllerItem.java:128-130); upstream's
+    // PeacefulEModule.getRfPerTick returns the regeneration rate instead
+    // (PeacefulEModule.java:19) — the defect this port fixes, not adopts.
+    #[test]
+    fn the_peaceful_module_pays_its_declared_cost_and_names_no_potion() {
+        assert_eq!(PEACEFUL_RF_PER_TICK, 0.001);
+        assert_eq!(
+            environmental_module("peaceful"),
+            Some((0, PEACEFUL_RF_PER_TICK))
+        );
+        assert_eq!(environmental_module_potion("peaceful"), None);
+        let volume = environmental_volume(20, 100, 104);
+        assert_eq!(volume, 6283);
+        assert_eq!(
+            environmental_module_total(&["peaceful"], volume),
+            6,
+            "(int)(0.001 x 6283) = 6, not the defective (int)(0.0015 x 6283) = 9"
+        );
+        // The installable seven-slot set with peaceful replacing poison:
+        // 6 + 28 + 6 + 6 + 6 + 12 + 6 = 70, doubled = 140; alone 6 x 2 = 12.
+        let seven = [
+            "peaceful",
+            "regenerationplus",
+            "haste",
+            "speed",
+            "nightvision",
+            "luck",
+            "waterbreathing",
+        ];
+        assert_eq!(environmental_module_total(&seven, volume), 70);
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&seven, volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            140
+        );
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&["peaceful"], volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            12
+        );
+    }
+
+    #[test]
+    fn peaceful_refuses_only_enemy_spawns_inside_a_marked_area() {
+        let area = NoTeleportArea {
+            pos: [200, 101, 0],
+            radius: 20,
+            miny: 100,
+            maxy: 104,
+            mode: "all".to_owned(),
+            players: Vec::new(),
+        };
+        let inside = [202, 101, 0];
+        let outside = [230, 101, 0];
+        // An enemy inside is refused; the same enemy outside stands.
+        assert!(peaceful_spawn_refused(
+            std::slice::from_ref(&area),
+            "minecraft:zombie",
+            inside
+        ));
+        assert!(!peaceful_spawn_refused(
+            std::slice::from_ref(&area),
+            "minecraft:zombie",
+            outside
+        ));
+        assert!(!peaceful_spawn_refused(&[], "minecraft:zombie", inside));
+        // A non-enemy inside is untouched (upstream cancels only `Enemy`).
+        assert!(!peaceful_spawn_refused(
+            std::slice::from_ref(&area),
+            "minecraft:cow",
+            inside
+        ));
+        assert!(peaceful_is_enemy("minecraft:shulker"));
+        assert!(peaceful_is_enemy("minecraft:piglin"));
+        assert!(!peaceful_is_enemy("minecraft:player"));
+        // No affected-entity test: a hostile-mode area still refuses the zombie
+        // (isPeaceful consults only the marked area, unlike the teleport veto).
+        let hostile = NoTeleportArea {
+            mode: "hostile".to_owned(),
+            ..area.clone()
+        };
+        assert!(peaceful_spawn_refused(
+            std::slice::from_ref(&hostile),
+            "minecraft:zombie",
+            inside
+        ));
+        // The y band is inclusive at both ends; the horizontal bound is strict.
+        assert!(peaceful_spawn_refused(
+            std::slice::from_ref(&area),
+            "minecraft:zombie",
+            [202, 104, 0]
+        ));
+        assert!(!peaceful_spawn_refused(
+            std::slice::from_ref(&area),
+            "minecraft:zombie",
+            [202, 105, 0]
+        ));
+        assert!(!peaceful_spawn_refused(
+            std::slice::from_ref(&area),
+            "minecraft:zombie",
+            [220, 101, 0]
+        ));
+        assert!(peaceful_spawn_refused(
+            std::slice::from_ref(&area),
+            "minecraft:zombie",
+            [219, 101, 0]
+        ));
+    }
+
+    #[test]
+    fn peaceful_adds_no_potion_effect() {
+        assert_eq!(
+            environmental_effects(&["peaceful", "haste"]),
+            vec![("minecraft:haste", 0)]
+        );
+        assert_eq!(
+            environmental_effects(&["peaceful"]),
             Vec::<(&str, i32)>::new()
         );
     }
