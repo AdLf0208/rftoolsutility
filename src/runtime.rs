@@ -2066,6 +2066,31 @@ pub fn featherfalling_multiplier(kind: &str, buffed: bool, multiplier: f32) -> f
     }
 }
 
+/// Slice 37: `EnvironmentalConfiguration.FEATHERFALLINGPLUS_RFPERTICK`
+/// (`featherfallingPlusRFPerTick`, default 0.003) — FE per tick per unit of volume for the
+/// featherfallingplus module. The artefact's `createFeatherfallingPlusModule()` passes no
+/// availability flag, so there is no config boolean to bake.
+pub const FEATHERFALLINGPLUS_RF_PER_TICK: f32 = 0.003;
+/// Slice 37: `BuffEModule.MAXTICKS` (180) plus `BuffProperties.addBuff`'s 5-tick grace —
+/// the same duration as plain featherfalling, because both are `BuffEModule`s.
+pub const FEATHERFALLINGPLUS_BUFF_TICKS: i32 = 185;
+
+/// Slice 37: the combined fall rule (`ForgeEventHandlers.onLivingFall`): two independent
+/// `if`s — plain featherfalling halves the multiplier, featherfallingplus then cancels the
+/// fall, so cancel dominates when both buffs are carried. Players only (the handler casts
+/// the entity to `Player`). Returns `(multiplier, cancelled)`.
+#[must_use]
+pub fn featherfalling_fall(
+    kind: &str,
+    featherfalling: bool,
+    featherfallingplus: bool,
+    multiplier: f32,
+) -> (f32, bool) {
+    let multiplier = featherfalling_multiplier(kind, featherfalling, multiplier);
+    let cancelled = kind == "minecraft:player" && featherfallingplus;
+    (multiplier, cancelled)
+}
+
 /// The artefact's carried module table: `(amplifier, FE/tick/volume)` per module id, read from
 /// `EnvironmentalControllerItem.create*Module()` and `EnvironmentalConfiguration`. Regeneration
 /// and regeneration+ name the same potion at amplifiers 0/2; haste, speed, night vision, luck,
@@ -2092,6 +2117,8 @@ pub fn environmental_module(id: &str) -> Option<(i32, f32)> {
         // Slice 36: a BuffEModule, not a potion — the amplifier slot is unused (0) because
         // `environmental_module_potion` names no potion for it; only the cost is read here.
         "featherfalling" => Some((0, FEATHERFALLING_RF_PER_TICK)),
+        // Slice 37: the plus twin — same BuffEModule shape, 0.003, no potion named.
+        "featherfallingplus" => Some((0, FEATHERFALLINGPLUS_RF_PER_TICK)),
         _ => None,
     }
 }
@@ -5515,6 +5542,93 @@ mod tests {
             featherfalling_multiplier("minecraft:zombie", true, 1.0),
             1.0,
             "BuffEModule applies to players only (apply() returns false otherwise)"
+        );
+    }
+
+    // Slice 37: featherfallingplus is a BuffEModule, not a potion effect. Its row carries
+    // the artefact's 0.003 FE/tick/volume (EnvironmentalConfiguration.java:63-65, no
+    // availability flag on createFeatherfallingPlusModule) and names NO potion.
+    #[test]
+    fn the_featherfallingplus_module_pays_its_cost_and_names_no_potion() {
+        assert_eq!(FEATHERFALLINGPLUS_RF_PER_TICK, 0.003);
+        assert_eq!(
+            environmental_module("featherfallingplus"),
+            Some((0, FEATHERFALLINGPLUS_RF_PER_TICK))
+        );
+        assert_eq!(environmental_module_potion("featherfallingplus"), None);
+        let volume = environmental_volume(20, 100, 104);
+        assert_eq!(volume, 6283);
+        assert_eq!(
+            environmental_module_total(&["featherfallingplus"], volume),
+            18,
+            "(int)(0.003 x 6283) = 18"
+        );
+        // The installable seven-slot set with featherfallingplus replacing poison:
+        // 18 + 28 + 6 + 6 + 6 + 12 + 6 = 82, doubled = 164; alone 18 x 2 = 36.
+        let seven = [
+            "featherfallingplus",
+            "regenerationplus",
+            "haste",
+            "speed",
+            "nightvision",
+            "luck",
+            "waterbreathing",
+        ];
+        assert_eq!(environmental_module_total(&seven, volume), 82);
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&seven, volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            164
+        );
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&["featherfallingplus"], volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            36
+        );
+    }
+
+    #[test]
+    fn featherfallingplus_cancels_a_buffed_players_fall_only() {
+        // Cancel dominates: upstream's two independent `if`s halve first, then
+        // `setCanceled(true)` — both buffs carried means a cancelled fall.
+        assert!(featherfalling_fall("minecraft:player", false, true, 1.0).1);
+        assert_eq!(
+            featherfalling_fall("minecraft:player", true, true, 1.0),
+            (0.5, true),
+            "plain halves, plus cancels: the cancel dominates"
+        );
+        assert_eq!(
+            featherfalling_fall("minecraft:player", true, false, 1.0),
+            (0.5, false)
+        );
+        assert_eq!(
+            featherfalling_fall("minecraft:player", false, false, 1.0),
+            (1.0, false)
+        );
+        assert_eq!(
+            featherfalling_fall("minecraft:zombie", true, true, 1.0),
+            (1.0, false),
+            "the handler casts to Player; BuffEModule applies to players only"
+        );
+    }
+
+    #[test]
+    fn featherfallingplus_adds_no_potion_effect() {
+        assert_eq!(
+            environmental_effects(&["featherfallingplus", "haste"]),
+            vec![("minecraft:haste", 0)]
+        );
+        assert_eq!(
+            environmental_effects(&["featherfallingplus"]),
+            Vec::<(&str, i32)>::new()
         );
     }
 

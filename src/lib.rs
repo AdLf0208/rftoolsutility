@@ -69,18 +69,18 @@ use runtime::{
     BUFFER_IN_SLOTS, BUFFER_OUT, BUFFER_OUT_SLOTS, CAPACITY, CHANNEL_UNSET, CRAFTER_CAPACITY,
     CRAFTER_RECEIVE, CRAFTER_SLOTS, CheckStack, Click, CounterData, CounterState, CraftMode,
     CrafterTier, DamageMode, ENVIRONMENTAL_CAPACITY, ENVIRONMENTAL_EFFECT_DURATION,
-    ENVIRONMENTAL_MOB_MULTIPLIER, ENVIRONMENTAL_RECEIVE, FEATHERFALLING_BUFF_TICKS, GHOST_INPUT,
-    GHOST_RESULT, HIGH_YIELD, InvCheckerData, LOW_YIELD, LogicInputs, LogicTable, MATTER_STORAGE,
-    MAX_BEAM_DISTANCE, MatterSource, MobRecipe, RECEIVER_CAPACITY, RECEIVER_RECEIVE, RF_PER_TICK,
-    RedstoneChannels, SENSOR_OFF, SENSOR_ON, SPAWNER_CAPACITY, SPAWNER_RECEIVE, SensorKind,
-    SequencerData, SequencerMode, SequencerState, Speed, TRANSMITTER_CAPACITY, TRANSMITTER_RECEIVE,
-    Tank, TimerData, TimerState, add_matter, analog_branch, analog_neighbours, analog_output,
-    analyzer_due, analyzer_status, beam_due, beam_reach, beam_send, bucket_click, carried,
-    check_output, clamped, counter_signal, counter_tick as run_counter_tick,
-    environmental_affected, environmental_default_maxy, environmental_default_miny,
-    environmental_default_mode, environmental_default_radius, environmental_due,
-    environmental_effects, environmental_in_area, environmental_module_total,
-    environmental_rf_needed, environmental_volume, featherfalling_multiplier, fill_level,
+    ENVIRONMENTAL_MOB_MULTIPLIER, ENVIRONMENTAL_RECEIVE, FEATHERFALLING_BUFF_TICKS,
+    FEATHERFALLINGPLUS_BUFF_TICKS, GHOST_INPUT, GHOST_RESULT, HIGH_YIELD, InvCheckerData,
+    LOW_YIELD, LogicInputs, LogicTable, MATTER_STORAGE, MAX_BEAM_DISTANCE, MatterSource, MobRecipe,
+    RECEIVER_CAPACITY, RECEIVER_RECEIVE, RF_PER_TICK, RedstoneChannels, SENSOR_OFF, SENSOR_ON,
+    SPAWNER_CAPACITY, SPAWNER_RECEIVE, SensorKind, SequencerData, SequencerMode, SequencerState,
+    Speed, TRANSMITTER_CAPACITY, TRANSMITTER_RECEIVE, Tank, TimerData, TimerState, add_matter,
+    analog_branch, analog_neighbours, analog_output, analyzer_due, analyzer_status, beam_due,
+    beam_reach, beam_send, bucket_click, carried, check_output, clamped, counter_signal,
+    counter_tick as run_counter_tick, environmental_affected, environmental_default_maxy,
+    environmental_default_miny, environmental_default_mode, environmental_default_radius,
+    environmental_due, environmental_effects, environmental_in_area, environmental_module_total,
+    environmental_rf_needed, environmental_volume, featherfalling_fall, fill_level,
     format_channels, in_beam, invchecker_countdown, invchecker_due, invchecker_signal, logic_cell,
     logic_neighbours, logic_output, parse_channels, placements, plan, receiver_output,
     receiver_ready, recipe_for, result_range, rising_edge, sensor_due, sensor_front, sensor_sees,
@@ -571,6 +571,11 @@ const ENV_WEAKNESS_MODULE: &str = "rftoolsutility:weakness_module";
 /// `living_fall` hook halving a buffed player's fall multiplier; the buff itself is the
 /// per-entity countdown in [`FEATHERFALLING_BUFFS`].
 const ENV_FEATHERFALLING_MODULE: &str = "rftoolsutility:featherfalling_module";
+/// Slice 37: `EnvironmentalControllerItem.createFeatherfallingPlusModule()` — a `BuffEModule`
+/// (not a potion effect) at 0.003 FE/tick/volume, no availability flag. Its sprout is the
+/// `living_fall` hook cancelling a buffed player's fall; the buff itself is the per-entity
+/// countdown in [`FEATHERFALLINGPLUS_BUFFS`].
+const ENV_FEATHERFALLINGPLUS_MODULE: &str = "rftoolsutility:featherfallingplus_module";
 /// The saved `EnvironmentalData` fields and the tick state the jar keeps beside the energy and
 /// items (`EnvironmentalControllerTileEntity.saveAdditional`): radius, bounds, mode, the player
 /// blacklist/whitelist, its `active` flag, the power timeout and the module's own cadence.
@@ -646,6 +651,36 @@ fn tick_featherfalling_buffs() {
     let mut buffs = FEATHERFALLING_BUFFS
         .lock()
         .expect("the featherfalling buff cache is never poisoned");
+    buffs.retain(|_, ticks| {
+        *ticks -= 1;
+        *ticks > 0
+    });
+}
+
+/// Slice 37: the featherfallingplus buff countdowns — the same shape as
+/// [`FEATHERFALLING_BUFFS`], decremented by the same controller block-entity tick.
+static FEATHERFALLINGPLUS_BUFFS: Mutex<std::collections::BTreeMap<u32, i32>> =
+    Mutex::new(std::collections::BTreeMap::new());
+
+fn featherfallingplus_buffed(entity: u32) -> bool {
+    FEATHERFALLINGPLUS_BUFFS
+        .lock()
+        .expect("the featherfallingplus buff cache is never poisoned")
+        .get(&entity)
+        .is_some_and(|ticks| *ticks > 0)
+}
+
+fn grant_featherfallingplus(entity: u32) {
+    FEATHERFALLINGPLUS_BUFFS
+        .lock()
+        .expect("the featherfallingplus buff cache is never poisoned")
+        .insert(entity, FEATHERFALLINGPLUS_BUFF_TICKS);
+}
+
+fn tick_featherfallingplus_buffs() {
+    let mut buffs = FEATHERFALLINGPLUS_BUFFS
+        .lock()
+        .expect("the featherfallingplus buff cache is never poisoned");
     buffs.retain(|_, ticks| {
         *ticks -= 1;
         *ticks > 0
@@ -4088,6 +4123,8 @@ fn environmental_module_ids(host: &dyn Host, slots: &[Option<ItemStack>]) -> Vec
                 Some("weakness")
             } else if id == ENV_FEATHERFALLING_MODULE {
                 Some("featherfalling")
+            } else if id == ENV_FEATHERFALLINGPLUS_MODULE {
+                Some("featherfallingplus")
             } else {
                 None
             }
@@ -4123,6 +4160,7 @@ fn environmental_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEven
     // before the controller's 180-tick re-grant. A block-entity tick is
     // once-per-tick for its own level (the energy spend below proves it).
     tick_featherfalling_buffs();
+    tick_featherfallingplus_buffs();
     let pos = event.pos;
     let timeout = read_int(&event.entity.nbt, KEY_ENV_TIMEOUT);
     if timeout > 0 {
@@ -4212,6 +4250,7 @@ fn environmental_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEven
     // Slice 36: `BuffEModule.tick` adds the buff to each affected player (its `apply()`
     // returns false for every other entity, so non-players never gain it).
     let featherfalling = modules.contains(&"featherfalling");
+    let featherfallingplus = modules.contains(&"featherfallingplus");
     for entity in entities {
         let Some(at) = entity.position(&*host) else {
             continue;
@@ -4231,6 +4270,9 @@ fn environmental_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEven
         }
         if featherfalling && is_player {
             grant_featherfalling(entity.id());
+        }
+        if featherfallingplus && is_player {
+            grant_featherfallingplus(entity.id());
         }
         let Some(living) = host.living(entity) else {
             continue;
@@ -4771,6 +4813,9 @@ impl Hooks for Mod {
         // Slice 36: featherfalling is a BuffEModule with no potion and no effect key; the
         // `living_fall` hook below is its whole surface.
         r.item_key(ENV_FEATHERFALLING_MODULE);
+        // Slice 37: featherfallingplus is likewise a BuffEModule with no potion and no
+        // effect key; the `living_fall` hook's cancel branch is its whole surface.
+        r.item_key(ENV_FEATHERFALLINGPLUS_MODULE);
         // The carried regeneration-module recipe names this serializer; registering it as a data
         // kind (not a grid recipe) is what lets the game load the jar's file at all.
         r.register_crafting_recipe_serializer("rftoolsutility:syringe", SyringeRecipeKind);
@@ -4872,13 +4917,24 @@ impl Hooks for Mod {
         }
     }
 
-    /// Slice 36: `ForgeEventHandlers.onLivingFall` — a player carrying the featherfalling
-    /// buff falls at half the damage multiplier. Plain featherfalling never cancels the
-    /// fall (only featherfallingplus does upstream, a later slice); the hook takes no host,
-    /// so the buffed set is the cache the controller tick fills.
+    /// Slices 36–37: `ForgeEventHandlers.onLivingFall` — a player carrying the
+    /// featherfalling buff falls at half the damage multiplier, and a player carrying
+    /// featherfallingplus has the fall cancelled outright (the handler's second `if`;
+    /// cancel dominates when both buffs are carried). The hook takes no host, so the
+    /// buffed sets are the caches the controller tick fills. The pin honours the cancel
+    /// write-back: `landing.rs` returns without damage when `cancel` comes back true.
     fn living_fall(&self, _context: &dyn LoopContext, event: &mut LivingFallEvent<'_>) -> Flow {
-        let buffed = featherfalling_buffed(event.entity);
-        event.multiplier = featherfalling_multiplier(event.kind, buffed, event.multiplier);
+        let (multiplier, cancelled) = featherfalling_fall(
+            event.kind,
+            featherfalling_buffed(event.entity),
+            featherfallingplus_buffed(event.entity),
+            event.multiplier,
+        );
+        event.multiplier = multiplier;
+        if cancelled {
+            event.cancelled = true;
+            return Flow::Cancel;
+        }
         Flow::Continue
     }
 

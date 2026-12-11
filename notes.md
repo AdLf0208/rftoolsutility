@@ -7759,3 +7759,245 @@ recipe (`fXf`/`EPE`/`fEf` over feather + plain featherfalling module + infused d
 write-back is not honoured at this pin, the slice stops as a measured
 `blocked(living_fall-cancel-not-honoured)` and the next family is the `flight_module` gate
 (`player_toggle_flight` / `PlayerRef::may_fly` surfaces).
+
+## Slice 37 — the featherfallingplus module (0.2.37, 2026-12-11, SDK 11cd443)
+
+**Family restated in one sentence:** carry the artefact's `createFeatherfallingPlusModule()`
+(`BuffEModule.create(PlayerBuff.BUFF_FEATHERFALLINGPLUS, FEATHERFALLINGPLUS_RFPERTICK.get())`,
+`featherfallingPlusRFPerTick` default **0.003**, no availability flag) as an eighteenth module
+item whose player buff **cancels** a buffed player's fall damage entirely at
+`(int)(0.003 × volume)` FE/tick per module; with featherfallingplus replacing poison in the
+usual seven-slot set the rate is `18+28+6+6+6+12+6 = 82`, `MODE_ALL` ×2 = **`rf=164`**
+(poison baseline 378), and featherfallingplus alone reads `rf=36`. It names **no potion**:
+the player's `effects=` list stays the six potion ids. Eighteen module items over twelve
+distinct potion ids.
+
+Class **content**, tier **machines** — one carried module item on the seven-slot
+rule/tick slices 20–36 already proved, plus slice 36's `living_fall` surface used one step
+stronger (cancel instead of halve). MIT, ours on `main` → **Update 0.2.37**. Pin
+`11cd4438f…` / `e59da909…`.
+
+### Gate first (cancel write-back — honoured, with citations)
+
+Read provably in the pin checkout before any edit:
+
+- `crates/horizon-mod-vocab/src/hooks/living_fall.rs:5-16`: the `living_fall` hook is
+  `contract = "cancel"`, `out = "cancel"` — mods may change the multiplier **or cancel fall
+  handling**.
+- SDK dispatcher (`crates/horizon-mod-vocab/generated/mod_api_generated.rs:14911`):
+  `*cancel = event.cancelled; *distance = event.distance; *multiplier = event.multiplier`
+  — a mod's `cancelled`/`Flow::Cancel` is written back to the landing caller.
+- `crates/horizon-client/src/landing.rs:370-389`: player landings pass `&mut distance`,
+  `&mut multiplier`, `&mut cancel` into `native_living_fall`; on `cancel` the code still
+  lands on the block (`mod_block_fall(..., 0.0)`) and `return Ok(false)` **without** calling
+  `cause_living_fall_damage` — zero damage, no fall sound/hurt.
+- Belt and braces: even a multiplier of 0 yields zero damage
+  (`crates/horizon-world/src/living_fall.rs:93-94` floors `(distance − safe) × multiplier`;
+  `:132` only hurts when `damage > 0.0`).
+
+So the gate is **honoured**; no `blocked(living_fall-cancel-not-honoured)` fallback was
+needed. In game (below), the inside fall lost **0** health vs **17** outside — the cancel
+write-back is not just read, it is measured.
+
+### The artefact's exact numbers (re-derived at dispatch from `f799314`, not trusted)
+
+| Number | Value | Source |
+|---|---|---|
+| module | `BuffEModule.create(BUFF_FEATHERFALLINGPLUS, FEATHERFALLINGPLUS_RFPERTICK.get())` | `EnvironmentalControllerItem.java:80-85` at `f799314` |
+| cost | 0.003 FE/tick/volume, no availability flag | `EnvironmentalConfiguration.java:63-65` |
+| fall rule | multiplier **cancelled** (`setCanceled(true)`) for a buffed player; plain featherfalling's halving is a separate, earlier `if`, so cancel dominates when both buffs are carried | `ForgeEventHandlers.java:198-208` (both `if`s; plus at `:204-206`) |
+| buff duration | `MAXTICKS` 180 + `addBuff`'s 5-tick grace = **185** | `BuffEModule.java:15`, `BuffProperties.java:160` |
+| cadence | re-grant every 180 ticks to players only (`apply()` false otherwise) | `BuffEModule.java:30-56` |
+| per-module truncation | `(int)(0.003 × 6283)` = **18** | `EnvironmentalControllerTileEntity.java:376`, volume 6283 |
+| module slots | **7** | `ENV_MODULES = 7` (`EnvironmentalControllerTileEntity.java:68`) |
+| recipe | `crafting_shaped`: `fXf`/`EPE`/`fEf` over feather + plain featherfalling module + infused diamond + `moduleplus_template` | `EnvironmentalModule.java:348-356`; jar `data/rftoolsutility/recipe/featherfallingplus_module.json` |
+
+Registration order re-derived (`EnvironmentalModule.java:62` registers
+`FEATHERFALLINGPLUS_MODULE`). The jar carries its four content files (model,
+`featherfallingplusmoduleitem.png`, shaped recipe, advancement); jar lang: "Damage will be
+reduced to zero". Seven-slot set with featherfallingplus replacing poison:
+`18+28+6+6+6+12+6 = 82`, `MODE_ALL` ×2 → **164** (the brief's provisional 164 confirmed by
+the red test below, not trusted). Alone: `18 × 2 = 36`. Co-installed plain+plus alone:
+`(6+18) × 2 = 48`.
+
+### What it does
+
+- **Runtime** (`src/runtime.rs`): `FEATHERFALLINGPLUS_RF_PER_TICK = 0.003`,
+  `FEATHERFALLINGPLUS_BUFF_TICKS = 185`, a `"featherfallingplus"` row in
+  `environmental_module` (amplifier slot unused: `environmental_module_potion` names no
+  potion for it), and the pure combined fall rule
+  `featherfalling_fall(kind, featherfalling, featherfallingplus, multiplier) -> (f32, bool)`
+  (halve first via slice 36's helper, then cancel; players only). Three tests assert the
+  cost/no-potion row + 18/82/164/36 arithmetic, the cancel rule (plus alone, plain+plus
+  dominance, plain alone, neither, zombie), and that no potion effect is added.
+- **Glue** (`src/lib.rs`): `ENV_FEATHERFALLINGPLUS_MODULE` item→`"featherfallingplus"` arm;
+  on each due controller tick the affected **player** gets a 185-tick countdown in
+  `FEATHERFALLINGPLUS_BUFFS` (keyed by `EntityRef::id`, decremented in the controller's
+  block-entity tick — slice 36's measured fix, not `server_tick`); `living_fall` applies
+  `featherfalling_fall`, and on cancel sets `event.cancelled = true` and returns
+  `Flow::Cancel`.
+- **Content**: `tools/assemble_content.py` carries the jar's model, texture, shaped recipe
+  (inert data over `minecraft:feather`/`rftoolsutility:featherfalling_module`/
+  `rftoolsbase:infused_diamond`/`rftoolsutility:moduleplus_template`), advancement, item
+  definition, `horizon/item` declaration, creative-tab entry and lang lines.
+- **Leg**: `tools/e2e-environmental18.sh`, environmental17 cloned and rewired
+  (featherfallingplus in slot 0 → `rf=164`; then featherfallingplus alone → survival falls
+  inside vs outside; then plain+plus co-installed → inside again;
+  `SELFTEST_AT=environmental18`).
+
+### Deviations and content adaptations
+
+- **Cancel dominates halving** — faithful to the handler's two independent `if`s: plain
+  halves, plus then cancels, so a co-installed pair loses exactly what plus alone loses
+  (0), proved in game at EN18-3's second fall below.
+- **The buff cache is in-memory**, keyed by entity id, decremented by the controller's
+  tick (slice 36's deviation, inherited): upstream persists `BuffProperties` per player; a
+  restart here forgets the buff (the controller re-grants within 180 ticks anyway).
+- **No GUI, no renderer**, as in slices 20–36: modules are given by the harness through
+  `/rftoolsutility buffer`; the recipe is inert data (parent items unported).
+- **No new upstream defect is adopted.** Eighteen module items now carry twelve distinct
+  potion ids; featherfallingplus is the second `BuffEModule` carried (via `living_fall`'s
+  cancel branch).
+
+### Red → green (unit, verbatim)
+
+```
+test runtime::tests::featherfallingplus_cancels_a_buffed_players_fall_only ... FAILED
+  panicked at src/runtime.rs:2085:5: not yet implemented
+test runtime::tests::the_featherfallingplus_module_pays_its_cost_and_names_no_potion ... FAILED
+  left: None   right: Some((0, 0.003))
+test result: FAILED. 1 passed; 2 failed; 240 filtered out        (slice37-red.log, exit 101)
+```
+
+(the third new test, `featherfallingplus_adds_no_potion_effect`, already passed against
+the stub row's absence — recorded honestly, not hidden). Green: the same tests pass
+(`slice37-green.log`, exit 0); full suite **243 passed; 0 failed** (240 + 3 new).
+
+### Gate lines
+
+```
+$ cargo test --offline                                    243 passed; 0 failed          (build-slot rfu-37-test, exit 0)
+$ cargo clippy --all-targets --offline -- -D warnings     0 warnings (fmt --check clean) (build-slot rfu-37-clippy, exit 0)
+$ cargo horizon-mod build                                 Built ./target/horizon-mod/rftoolsutility.hmod (SDK 11cd443, twice, identical sha)
+$ cargo horizon-mod check rftoolsutility.hmod             rftoolsutility 0.2.37 (native-mod, format native-1/11cd4438f…/e59da909…, for 26.3)
+$ cargo horizon-mod fits … --build 11cd4438f…             11cd443  made for
+$ python3 ports/tools/verify-sdk-package.py rftoolsutility      1/1 package(s) verified
+```
+
+`HORIZON_SDK_BASE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite/ports/_shared/sdk/11cd443/channel`
+was exported for the `check`/`fits` call (scoped local lease, `BUILD_LOCAL=1` only there;
+all compile steps remote-forwarded with `BUILD_LOCAL` unset). Evidence logs:
+`../_shared/evidence/rftoolsutility/repin-11cd443/slice37-{red,green,sdk-test,clippy,build,build2,check-fits,launcher-build}.log`.
+The root `../_shared/evidence/rftoolsutility/sdk-test.log` that `verify-sdk-package.py`
+reads first was refreshed from this slice's full-suite log, so its `tests` line reads the
+current 243.
+
+Evidence note: the canonical slice-31 selftest log (`e2e-0.2.31-selftest.log`, sha256
+`93f05120…`, 17,152 B) was found **0 bytes again** during this slice (the recurrence
+slices 31–36 recorded) and restored verbatim from the build-slot e2e-guard copy
+(`ports/_shared/evidence/e2e-guard/rftoolsutility-20261210-201038-552867.log`, identical
+sha256) — recovery of a measured stream, not a re-run and not invented content. No
+evidence was deleted.
+
+### In game (evidence under `../_shared/evidence/rftoolsutility/repin-11cd443/`)
+
+`tools/e2e-environmental18.sh` on the launcher-built game (slice37-launcher-build.log,
+exit 0), one lease per leg, every log ending with its exit.
+
+| log | verdict |
+|---|---|
+| `e2e-0.2.37-default.log` | **PASS**, `EXIT:0` — EN18-0–EN18-4 |
+| `e2e-0.2.37-selftest.log` | **FAIL: SELFTEST environmental18: the inside fall lost 0 health, zero as the artefact requires, expected the assertion inverted**, `EXIT:1` |
+
+Parsed transcript (radius 20, y 100..104 → volume 6283); every claim is a nonce-pinned
+field or a parsed health value:
+
+```
+EN18-0: energy=0/500000 active=false mode=all radius=20 miny=100 maxy=104 rf=0 modules=0 effects=none nonce=1
+EN18-1: rf=378 modules=7 effects=minecraft:poison@1,minecraft:regeneration@2,…,minecraft:water_breathing@0 nonce=2
+EN18-2: rf=164 modules=7 effects=minecraft:regeneration@2,minecraft:haste@0,minecraft:speed@0,minecraft:night_vision@0,minecraft:luck@0,minecraft:water_breathing@0 nonce=3
+        the buffer fell 11808 FE = 72 x 164 FE/tick over 65 ticks (214 less per tick than the poison baseline)
+EN18-3: featherfallingplus alone rf=36 modules=1 effects=none nonce=5;
+        inside fall 20.0 -> 20.0 (lost 0) at [202.5,101,0.5]; outside fall 20.0 -> 3.0 (lost 17) at [230.5,101,0.5]
+        co-installed plain+plus rf=48 modules=2 nonce=6; inside fall 20.0 -> 20.0 (lost 0)
+EN18-4: give rftoolsutility:not_a_module -> rc=1, "unknown item rftoolsutility:not_a_module"
+```
+
+`SELFTEST=1` inverts the zero-loss assertion at EN18-3 and fails as designed
+(`FAIL: SELFTEST environmental18…`, `EXIT:1`), so EN18-3 can fail. No screenshot oracle
+exists for this leg (headless `--headless`, no rendered output to look at); the claims
+are the parsed `effects=`/`rf=` readouts and the parsed `ctl state` health values,
+stated explicitly rather than claimed as a visual check. Prior environmental legs
+(EN17 etc.) are unchanged by this slice and stay green under
+`check-e2e-logs.py --strict`.
+
+### Coverage after slice 37
+
+| family | status |
+|---|---|
+| `rftoolsutility:environmental_controller` (block, item, recipe, advancement, loot, texture) | tested — EN18-0: placed/read back; EN18-4: unknown id refused |
+| `rftoolsutility:featherfallingplus_module` (**BuffEModule, cancel fall damage, 0.003**) | tested — EN18-2 (`rf=164`, no potion named, buffer 72×164) and EN18-3 (lost 0 inside vs 17 outside; alone `rf=36`; plain+plus co-installed `rf=48` also lost 0) |
+| `rftoolsutility:featherfalling_module` (**BuffEModule, half fall damage, 0.001**) | tested — slice 36 EN17 leg (unchanged by this slice) + EN18-3's co-installed pair |
+| `rftoolsutility:speedplus_module` (`minecraft:speed`, 2, 0.003) | tested — slice 35 EN16 leg (unchanged) |
+| `rftoolsutility:saturationplus_module` (`minecraft:saturation`, 2, 0.003) | tested — slice 34 EN15 leg (unchanged) |
+| `rftoolsutility:hasteplus_module` (`minecraft:haste`, 2, 0.003) | tested — slice 33 EN14 leg (unchanged) |
+| `rftoolsutility:weakness_module` (`minecraft:weakness`, 1, 0.01) | tested — slice 32 EN13 leg (unchanged) |
+| `rftoolsutility:regeneration_module` / `regenerationplus_module` | tested — EN18-1–EN18-2: one id at amplifier 2 while both are present |
+| `rftoolsutility:haste_module`, `nightvision_module`, `luck_module`, `waterbreathing_module`, `poison_module` | tested — EN18-1–EN18-2: their distinct ids at amplifiers 0/0/0/0/1 in the same readout |
+| `rftoolsutility:glowing_module`, `blindness_module`, `slowness_module` | tested — slices 28/29/31 EN9/EN10/EN12 legs (unchanged) |
+| the 500,000 FE buffer, 20,000/tick fill and volume-scaled FE/tick | tested — EN18-2: 72×164; EN18-1: 378 restored |
+| the 7-slot module inventory, seven modules at once and the power timeout | tested — `modules=0/7/7/7/1/2`, `rf=0/378/164/36/48` |
+| the 180-tick cadence, 540-tick duration and six modes | exercised by slice 20's leg + unit rules (unchanged); featherfallingplus re-grant cadence proved by EN18-3's buff being live at landing |
+| the player's own full effect list from stamped `LivingRef::effects` | tested — EN18-0 (`none`) through EN18-2 (six ids, none for featherfallingplus); formatter unit test |
+| distinct-id `PotionEffectModule`s | **closed** — all twelve distinct ids carried (16 module items); none remains |
+| `+` second-amplifier potion variants (`regenerationplus_module`, `hasteplus_module`, `saturationplus_module`, `speedplus_module`) | **closed** — all four tested strongest-wins (slices 21/33/34/35) |
+| `BuffEModule`s (`flight_module`, `noteleport_module`, `peaceful_module`) | `blocked(no-player-buff-oracle)` — featherfalling (36) and featherfallingplus (this slice) are the exceptions via `living_fall`; the remaining three need their own surfaces — flight gate measured below, gate each at dispatch |
+| the GUI, the syringe item and `EnvironmentalRenderer` | not ported (a menu / a missing item / a renderer) |
+| a `rftoolsbase:` recipe craft | `blocked(rftoolsbase:machine_frame)` — the parent port's items; the e2e gives the modules |
+
+Skills: superpowers/using-superpowers, writing-plans, test-driven-development, systematic-debugging, verification-before-completion; BeautifulRust/rust-best-practices (rust-review and rust-port did not apply: this is an additive clean-room module on an existing rule, neither an audit nor a translation)
+
+### Artifact
+
+| File | Size | SHA-256 | Entries |
+|---|---:|---|---:|
+| `rftoolsutility.hmod` (port root) | 322,494 B | `b639c243c6e32ee9b08e144aa2e3c1d4a7767c0f99914db7024f61e93a851e11` | 442 |
+
+Built twice with `rm -f Cargo.lock` before each (`cmp` identical — same sha256 both
+times), **no packed `Cargo.lock`**. `check` names `11cd4438f…`/`e59da909…`,
+`fits --build 11cd4438f…` → `11cd443 made for`, `verify-sdk-package.py rftoolsutility`
+→ **1/1**.
+
+## Next slice
+
+The next `BuffEModule` is **`flight_module`**, and its gate was measured at this dispatch
+(surface greps, pin `11cd443`): the surface **exists** —
+
+- `hook:player_toggle_flight` (`PlayerToggleFlightEvent{player, name, flying, cancelled}`,
+  cancellable; `notes.rs:2322`: a mod may set `cancel` to refuse a flight toggle) and
+  `handle:PlayerRef::may_fly` (read) plus `handle:PlayerRef::set_abilities`
+  (`fn set_abilities(self, _: &mut dyn ServerHost, _: PlayerAbilities) -> bool`, server,
+  "Stores a server player's `Abilities` and tells their client") with
+  `type:PlayerAbilities.may_fly`. Upstream's mechanism is exactly that write:
+  `BuffProperties.java:103-118` sets `player.getAbilities().mayfly = true` while
+  `BUFF_FLIGHT` is carried (and clears it on expiry), so a buffed player may double-tap
+  jump to fly.
+- Numbers re-derived at `f799314`: `BuffEModule.create(PlayerBuff.BUFF_FLIGHT,
+  FLIGHT_RFPERTICK.get())` (`EnvironmentalControllerItem.java:87-92`), `flightRFPerTick`
+  default **0.004** (`EnvironmentalConfiguration.java:66-68`, no availability flag),
+  trunc `(int)(0.004 × 6283) = 25`; seven-slot set with flight replacing poison
+  `25+28+6+6+6+12+6 = 89`, `MODE_ALL` ×2 → **`rf=178`**; alone `rf=50`. Registration
+  `EnvironmentalModule.java:65`; recipe is the syringe kind over a ghast syringe
+  (`:376-378`). Duration/cadence are `BuffEModule`'s shared 180+5 (slice 36–37 shape).
+
+Concrete `ctl` check: clone `tools/e2e-environmental18.sh` as environmental19;
+flight in slot 0 (`rf=178`, still no potion named, buffer falls a positive multiple of
+178 over 65 ticks); then flight alone (`rf=50`): a survival player inside the area
+reads `may_fly=true` (parsed abilities readout from the stamped handle, nonce-pinned)
+and rises under the flight input while the same player outside (buff expired) reads
+`may_fly=false` and stays grounded; `SELFTEST_AT=environmental19` inverts the inside
+`may_fly` assertion to `EXIT:1`. Gate first at dispatch on the `set_abilities`
+write-back reaching the client/read-back (the read must flip, not just the write);
+if `may_fly` cannot be made to read back true in game, stop as
+`blocked(flight-abilities-not-honoured)` and name the next family
+(`noteleport_module`: teleport veto surface).

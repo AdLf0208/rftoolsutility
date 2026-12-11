@@ -38,7 +38,8 @@
     "rftoolsutility:saturationplus_module",
     "rftoolsutility:slowness_module",
     "rftoolsutility:weakness_module",
-    "rftoolsutility:featherfalling_module"
+    "rftoolsutility:featherfalling_module",
+    "rftoolsutility:featherfallingplus_module"
   ],
   "title": "itemGroup.rftoolsutility"
 }
