@@ -52,13 +52,14 @@ use mod_api::{
     self, ActiveEffect, BlockClick, BlockDropsEvent, BlockEntityPart, BlockEntityRef,
     BlockEntityTickEvent, BlockEntityTickReply, BlockEntityTicksEvent, BlockPart, BlockSignalEvent,
     Command, CommandArgumentValue, CommandSource, Compound, ConfigPath, CraftingGrid,
-    CraftingRecipeCodec, CraftingRecipeKind, Direction, EffectKey, Flow, FluidResource, FluidStack,
-    Hand, Hooks, Host, HostBlockStates, HostSide, HostTransaction, ITEM_FLUIDS, ITEMS, Identifier,
-    InteractionResult, IsSignalSourceEvent, ItemKey, ItemPart, ItemPlace, ItemStack, LevelHost,
-    LevelRef, LivingFallEvent, LoopContext, MobCategory, ModContainer, ModEnergyBuffer,
-    ModFluidTanks, NeighbourUpdate, OnBlockPlacedByEvent, PlayerRef, PlayerToggleFlightEvent,
-    RecipeInput, RegisterCommandsEvent, Registrar, RegistrationContext, RunModCommandEvent,
-    ServerHost, ServerTickEvent, SpawnReason, Tag, Text, UseItemOnBlockEvent, UsePhase, fluid_util,
+    CraftingRecipeCodec, CraftingRecipeKind, Direction, EffectKey, EnderEntityTeleportEvent,
+    EnderPearlTeleportEvent, Flow, FluidResource, FluidStack, Hand, Hooks, Host, HostBlockStates,
+    HostSide, HostTransaction, ITEM_FLUIDS, ITEMS, Identifier, InteractionResult,
+    IsSignalSourceEvent, ItemKey, ItemPart, ItemPlace, ItemStack, LevelHost, LevelRef,
+    LivingFallEvent, LoopContext, MobCategory, ModContainer, ModEnergyBuffer, ModFluidTanks,
+    NeighbourUpdate, OnBlockPlacedByEvent, PlayerRef, PlayerToggleFlightEvent, RecipeInput,
+    RegisterCommandsEvent, Registrar, RegistrationContext, RunModCommandEvent, ServerHost,
+    ServerTickEvent, SpawnReason, Tag, Text, UseItemOnBlockEvent, UsePhase, fluid_util,
 };
 use std::sync::{Mutex, OnceLock};
 
@@ -72,23 +73,23 @@ use runtime::{
     ENVIRONMENTAL_MOB_MULTIPLIER, ENVIRONMENTAL_RECEIVE, FEATHERFALLING_BUFF_TICKS,
     FEATHERFALLINGPLUS_BUFF_TICKS, FLIGHT_BUFF_TICKS, GHOST_INPUT, GHOST_RESULT, HIGH_YIELD,
     InvCheckerData, LOW_YIELD, LogicInputs, LogicTable, MATTER_STORAGE, MAX_BEAM_DISTANCE,
-    MatterSource, MobRecipe, RECEIVER_CAPACITY, RECEIVER_RECEIVE, RF_PER_TICK, RedstoneChannels,
-    SENSOR_OFF, SENSOR_ON, SPAWNER_CAPACITY, SPAWNER_RECEIVE, SensorKind, SequencerData,
-    SequencerMode, SequencerState, Speed, TRANSMITTER_CAPACITY, TRANSMITTER_RECEIVE, Tank,
-    TimerData, TimerState, add_matter, analog_branch, analog_neighbours, analog_output,
-    analyzer_due, analyzer_status, beam_due, beam_reach, beam_send, bucket_click, carried,
-    check_output, clamped, counter_signal, counter_tick as run_counter_tick,
-    environmental_affected, environmental_default_maxy, environmental_default_miny,
-    environmental_default_mode, environmental_default_radius, environmental_due,
-    environmental_effects, environmental_in_area, environmental_module_total,
+    MatterSource, MobRecipe, NOTELEPORT_AREA_GRACE_TICKS, NoTeleportArea, RECEIVER_CAPACITY,
+    RECEIVER_RECEIVE, RF_PER_TICK, RedstoneChannels, SENSOR_OFF, SENSOR_ON, SPAWNER_CAPACITY,
+    SPAWNER_RECEIVE, SensorKind, SequencerData, SequencerMode, SequencerState, Speed,
+    TRANSMITTER_CAPACITY, TRANSMITTER_RECEIVE, Tank, TimerData, TimerState, add_matter,
+    analog_branch, analog_neighbours, analog_output, analyzer_due, analyzer_status, beam_due,
+    beam_reach, beam_send, bucket_click, carried, check_output, clamped, counter_signal,
+    counter_tick as run_counter_tick, environmental_affected, environmental_default_maxy,
+    environmental_default_miny, environmental_default_mode, environmental_default_radius,
+    environmental_due, environmental_effects, environmental_in_area, environmental_module_total,
     environmental_rf_needed, environmental_volume, featherfalling_fall, fill_level,
     flight_granted_may_fly, flight_restored_may_fly, format_channels, in_beam,
     invchecker_countdown, invchecker_due, invchecker_signal, logic_cell, logic_neighbours,
-    logic_output, parse_channels, placements, plan, receiver_output, receiver_ready, recipe_for,
-    result_range, rising_edge, sensor_due, sensor_front, sensor_sees, sensor_signal,
-    sequencer_tick as run_sequencer_tick, spawn_at, spawn_cycle, spend, start_cost, start_time,
-    steps, timer_signal, timer_tick as run_timer_tick, transmitter_update, wire_forward,
-    wire_loop_allows, wire_output, wire_source,
+    logic_output, noteleport_vetoed, parse_channels, placements, plan, receiver_output,
+    receiver_ready, recipe_for, result_range, rising_edge, sensor_due, sensor_front, sensor_sees,
+    sensor_signal, sequencer_tick as run_sequencer_tick, spawn_at, spawn_cycle, spend, start_cost,
+    start_time, steps, timer_signal, timer_tick as run_timer_tick, transmitter_update,
+    wire_forward, wire_loop_allows, wire_output, wire_source,
 };
 
 /// The tank block and its item (`TankModule.TANK`).
@@ -584,6 +585,12 @@ const ENV_FEATHERFALLINGPLUS_MODULE: &str = "rftoolsutility:featherfallingplus_m
 /// (`BuffProperties.performBuffs`), restored on expiry; the countdown is
 /// [`FLIGHT_BUFFS`].
 const ENV_FLIGHT_MODULE: &str = "rftoolsutility:flight_module";
+/// Slice 39: `EnvironmentalControllerItem.createNoteleportModule()` — a `BuffEModule`
+/// (not a potion effect) at 0.002 FE/tick/volume, no availability flag. Its sprout is
+/// `NoTeleportAreaManager.markArea`, called on every active tick by
+/// `NoTeleportEModule.tick`, and the cache in [`NOTELEPORT_AREAS`] the two teleport
+/// hooks consult.
+const ENV_NOTELEPORT_MODULE: &str = "rftoolsutility:noteleport_module";
 /// The saved `EnvironmentalData` fields and the tick state the jar keeps beside the energy and
 /// items (`EnvironmentalControllerTileEntity.saveAdditional`): radius, bounds, mode, the player
 /// blacklist/whitelist, its `active` flag, the power timeout and the module's own cadence.
@@ -782,6 +789,96 @@ fn tick_flight_buffs() -> Vec<(u32, bool)> {
         .into_iter()
         .map(|entity| (entity, old.remove(&entity).unwrap_or(false)))
         .collect()
+}
+
+/// Slice 39: the marked no-teleport areas (`NoTeleportAreaManager.areas`), one per
+/// controller position. Upstream stamps each area with the wall-clock time it was last
+/// touched and revalidates a stale (>10 s) entry against the live controller; the port's
+/// countdown is that window in ticks (`NOTELEPORT_AREA_GRACE_TICKS`), decremented once
+/// per controller block-entity tick and refreshed by `mark_noteleport_area` on every
+/// active tick, as `NoTeleportEModule.tick` marks every tick upstream. The key is the
+/// controller's block position alone (dimension-blind, like the buff caches above):
+/// upstream keys by `GlobalPos`, but the teleport hooks are not told a dimension.
+struct MarkedArea {
+    area: NoTeleportArea,
+    ticks: i32,
+}
+
+static NOTELEPORT_AREAS: Mutex<std::collections::BTreeMap<[i32; 3], MarkedArea>> =
+    Mutex::new(std::collections::BTreeMap::new());
+
+/// `NoTeleportAreaManager.markArea`: register (or refresh) one controller's area with a
+/// full grace countdown.
+fn mark_noteleport_area(
+    pos: [i32; 3],
+    radius: i32,
+    miny: i32,
+    maxy: i32,
+    mode: &str,
+    players: &str,
+) {
+    let area = NoTeleportArea {
+        pos,
+        radius,
+        miny,
+        maxy,
+        mode: mode.to_owned(),
+        players: players
+            .split(',')
+            .filter(|entry| !entry.is_empty())
+            .map(str::to_owned)
+            .collect(),
+    };
+    NOTELEPORT_AREAS
+        .lock()
+        .expect("the noteleport area cache is never poisoned")
+        .insert(
+            pos,
+            MarkedArea {
+                area,
+                ticks: NOTELEPORT_AREA_GRACE_TICKS,
+            },
+        );
+}
+
+/// One controller tick of the area countdowns: an area nobody refreshed within the
+/// grace window lapses, as upstream's stale-area removal does.
+fn tick_noteleport_areas() {
+    NOTELEPORT_AREAS
+        .lock()
+        .expect("the noteleport area cache is never poisoned")
+        .retain(|_, marked| {
+            marked.ticks -= 1;
+            marked.ticks > 0
+        });
+}
+
+/// `ForgeEventHandlers.checkTeleport` over the marked areas: the pure veto rule
+/// (`noteleport_vetoed`) against a snapshot of the cache, for the entity the caller
+/// classified. `None` name for a non-player (no host in the entity hook).
+fn noteleport_area_veto(
+    from: [f64; 3],
+    target: [f64; 3],
+    is_player: bool,
+    is_mob: bool,
+    is_enemy: bool,
+    player_name: Option<&str>,
+) -> bool {
+    let areas: Vec<NoTeleportArea> = NOTELEPORT_AREAS
+        .lock()
+        .expect("the noteleport area cache is never poisoned")
+        .values()
+        .map(|marked| marked.area.clone())
+        .collect();
+    noteleport_vetoed(
+        &areas,
+        from,
+        target,
+        is_player,
+        is_mob,
+        is_enemy,
+        player_name,
+    )
 }
 
 /// One recipe the crafter was taught (`CrafterData.recipes[i]`): the engine recipe it names
@@ -4224,6 +4321,8 @@ fn environmental_module_ids(host: &dyn Host, slots: &[Option<ItemStack>]) -> Vec
                 Some("featherfallingplus")
             } else if id == ENV_FLIGHT_MODULE {
                 Some("flight")
+            } else if id == ENV_NOTELEPORT_MODULE {
+                Some("noteleport")
             } else {
                 None
             }
@@ -4260,6 +4359,9 @@ fn environmental_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEven
     // once-per-tick for its own level (the energy spend below proves it).
     tick_featherfalling_buffs();
     tick_featherfallingplus_buffs();
+    // Slice 39: the marked-area countdowns run here too, once per controller tick;
+    // `mark_noteleport_area` below refreshes a live area's grace every active tick.
+    tick_noteleport_areas();
     // Slice 38: an expired flight buff restores the player's saved `may_fly` (or
     // true for a creative player) here, in the same tick that expired it, through
     // the stamped `set_abilities` handle — upstream's performBuffs expiry branch.
@@ -4332,6 +4434,12 @@ fn environmental_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEven
         return;
     }
     write_int(&mut event.entity.nbt, KEY_ENERGY, energy - needed);
+    // Slice 39: `NoTeleportEModule.tick` marks its area on every active tick (not only
+    // on the 180-tick buff cadence below), so the veto is live between grants too.
+    if modules.contains(&"noteleport") {
+        let names = read_text(&event.entity.nbt, KEY_ENV_PLAYERS).unwrap_or_default();
+        mark_noteleport_area(pos, radius, miny, maxy, &mode, &names);
+    }
     let (ticks, due) = if read_flag(&event.entity.nbt, KEY_ENV_MODULE_ACTIVE) {
         environmental_due(read_int_or(&event.entity.nbt, KEY_ENV_TICKS, 1))
     } else {
@@ -4954,6 +5062,9 @@ impl Hooks for Mod {
         // Slice 37: featherfallingplus is likewise a BuffEModule with no potion and no
         // effect key; the `living_fall` hook's cancel branch is its whole surface.
         r.item_key(ENV_FEATHERFALLINGPLUS_MODULE);
+        // Slice 39: noteleport is likewise a BuffEModule with no potion and no effect
+        // key; the two teleport hooks' cancel branches are its whole surface.
+        r.item_key(ENV_NOTELEPORT_MODULE);
         // The carried regeneration-module recipe names this serializer; registering it as a data
         // kind (not a grid recipe) is what lets the game load the jar's file at all.
         r.register_crafting_recipe_serializer("rftoolsutility:syringe", SyringeRecipeKind);
@@ -5103,6 +5214,53 @@ impl Hooks for Mod {
             event.cancelled = true;
             Flow::Cancel
         }
+    }
+
+    /// Slice 39: `ForgeEventHandlers.onPearlTeleport` — an ender pearl whose source or
+    /// target lies in a marked no-teleport area (for an entity that area's controller
+    /// affects) is cancelled: the pearl is spent, but the owner is not moved, takes no
+    /// fall damage and rolls no endermite (the pin's cancel branch). The owner is
+    /// classified through the host the hook is handed.
+    fn ender_pearl_teleport(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut EnderPearlTeleportEvent<'_>,
+    ) -> Flow {
+        let owner = event.owner;
+        let player = ticking_level(&*host)
+            .and_then(|level| level.online_players(&*host))
+            .and_then(|players| players.into_iter().find(|player| player.entity() == owner));
+        let name = player.and_then(|player| player.name(&*host));
+        let vetoed = noteleport_area_veto(
+            event.from,
+            *event.target,
+            player.is_some(),
+            host.mob(owner).is_some(),
+            owner.classification(&*host) == Some(MobCategory::Monster),
+            name.as_deref(),
+        );
+        if vetoed {
+            event.cancelled = true;
+            return Flow::Cancel;
+        }
+        Flow::Continue
+    }
+
+    /// Slice 39: `ForgeEventHandlers.onEntityTeleport` — an enderman's or shulker's own
+    /// teleport is vetoed by the same marked-area rule. The hook is loop-context (no
+    /// host) and carries only the entity kind, so the classification is read from it:
+    /// both kinds are mobs and enemies upstream.
+    fn ender_entity_teleport(
+        &self,
+        _context: &dyn LoopContext,
+        event: &mut EnderEntityTeleportEvent<'_>,
+    ) -> Flow {
+        let is_enemy = matches!(event.kind, "minecraft:enderman" | "minecraft:shulker");
+        if noteleport_area_veto(event.from, *event.target, false, true, is_enemy, None) {
+            event.cancelled = true;
+            return Flow::Cancel;
+        }
+        Flow::Continue
     }
 
     /// `BlockDropsEvent`: a broken tank's own item carries the tank's contents, so placing the

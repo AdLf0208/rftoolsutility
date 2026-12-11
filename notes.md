@@ -8280,3 +8280,291 @@ teleports the player to the pearl's landing (parsed position changed);
 reaching the game (the pearl must not move the owner); if the cancel is not
 honoured, stop as `blocked(noteleport-veto-not-honoured)` and name the next family
 (`peaceful_module`: spawn-veto surface).
+
+## Slice 39 — the noteleport module (0.2.39, 2026-12-11, SDK 11cd443)
+
+**Family restated in one sentence:** carry the artefact's `createNoteleportModule()`
+(`NoTeleportEModule`, `EnvironmentalControllerItem.java:123-126`,
+`noTeleportRFPerTick` default **0.002**, no availability flag) as a twentieth module
+item whose controller **marks its area every active tick** and whose teleport veto
+**cancels any pearl/entity teleport whose source or target lies in a marked area**
+for an entity that area's controller affects, at `(int)(0.002 × volume)` FE/tick per
+module; with noteleport replacing poison in the usual seven-slot set the rate is
+`12+28+6+6+6+12+6 = 76`, `MODE_ALL` ×2 = **`rf=152`** (poison baseline 378), and
+noteleport alone reads `rf=24`. It names **no potion**: the player's `effects=` list
+stays the six potion ids.
+
+Class **content**, tier **machines** — one carried module item on the seven-slot
+rule/tick slices 20–38 already proved, plus the two teleport-veto surfaces this slice
+gates on. MIT, ours on `main` → **Update 0.2.39**. Pin `11cd4438f…` / `e59da909…`.
+
+### Gate first (ender-teleport cancel write-back — honoured, with citations)
+
+Read provably in the pin before any edit (full record:
+`../_shared/evidence/rftoolsutility/repin-11cd443/slice39-ender-gate.log`):
+
+- `hook:ender_pearl_teleport` — `crates/horizon-mod-vocab/src/hooks/entities_load.rs:22-41`:
+  server, `contract = "cancel"`, version 3, cancellable; `owner: EntityRef`, `from`,
+  mutable `target`, `damage`, `cancel`, hit fields. The SDK dispatcher writes
+  `*cancel = event.cancelled` back (generated `mod_api_generated.rs:13203`).
+- Pearl callers honour it: the player branch runs the endermite roll, `teleport_player`,
+  the 5-damage hurt and the sound only under `taken && !cancel`
+  (`crates/horizon-client/src/game/mobs/creatures/mod.rs:6018`, hook at `:6000`); the
+  mob-owner branch returns without placing the teleport on cancel (`:5309`).
+- `hook:ender_entity_teleport` — `crates/horizon-mod-vocab/src/hooks/ender_entity_teleport.rs:5-16`:
+  server, cancellable, version 2, **loop-context, no `Host`**; covers an enderman's or
+  a shulker's own (`EntityTeleportEvent.EnderEntity`) teleport only — entity id, kind,
+  `from`, mutable `target`, `cancel`. Callers return false on cancel before moving:
+  enderman `crates/horizon-client/src/mobs/enderman.rs:120`, shulker
+  `crates/horizon-client/src/mobs/shulker.rs:382`.
+
+So the gate is **honoured**; no `blocked(noteleport-veto-not-honoured)` fallback was
+needed. In game (below), the inside pearl throw left the player at the exact throw
+position with health unchanged while the outside throw teleported with the pearl's
+5 damage — the cancel write-back is measured, not just read.
+
+### The artefact's exact numbers (re-derived at dispatch from `f799314`, not trusted)
+
+| Number | Value | Source |
+|---|---|---|
+| module | `NoTeleportEModule` via `createNoteleportModule()` (no availability flag) | `EnvironmentalControllerItem.java:123-126` at `f799314` |
+| cost | 0.002 FE/tick/volume | `EnvironmentalConfiguration.java:108-110` |
+| area marking | `markArea(GlobalPos, radius, miny, maxy)` on every active tick | `NoTeleportEModule.java:23-30` |
+| veto rule | cancel when source **or** target is in a marked area for an affected entity | `ForgeEventHandlers.java:211-234` (`checkTeleport`) |
+| area test | same dimension; truncated block y in `miny..=maxy`; horizontal sqdist strictly `< radius²` | `NoTeleportAreaManager.java:121-134` |
+| staleness | area untouched for 10 s is revalidated against the live controller, else removed | `NoTeleportAreaManager.java:34,46-71` |
+| per-module truncation | `(int)(0.002 × 6283)` = **12** | `EnvironmentalControllerTileEntity.java:376`, volume 6283 |
+| module slots | **7** | `ENV_MODULES = 7` (`EnvironmentalControllerTileEntity.java:68`) |
+| recipe | syringe kind over an enderman syringe: `fSf`/`fPf`/`fff` (`f` = ender pearl, `S` = syringe, `P` = moduleplus template) | `EnvironmentalModule.java:417-426`; jar `data/rftoolsutility/recipe/noteleport_module.json` |
+
+Registration order re-derived (`EnvironmentalModule.java:69` registers
+`NOTELEPORT_MODULE`). The jar carries its four content files (model,
+`noteleportmoduleitem.png`, syringe recipe, advancement); jar lang: "This module
+prevents shulkers and enderman from teleporting when used in the environmental
+controller". Seven-slot set with noteleport replacing poison:
+`12+28+6+6+6+12+6 = 76`, `MODE_ALL` ×2 → **152**. **Slice 38's provisional
+"12+28+6+6+6+12+6 = 82, rf=164" was a mis-add** — the row sums to 76, and the red
+test below caught it (left 76, right 82) before any in-game claim; the leg is judged
+against the recomputed 152. Alone: `12 × 2 = 24`.
+
+### What it does
+
+- **Runtime** (`src/runtime.rs`): `NOTELEPORT_RF_PER_TICK = 0.002`,
+  `NOTELEPORT_AREA_GRACE_TICKS = 200` (upstream's 10-second touch window in ticks), a
+  `"noteleport"` row in `environmental_module` (no potion named), a `NoTeleportArea`
+  struct, and the two pure rules mirroring upstream: `noteleport_area_contains`
+  (truncate to block ints, inclusive y band, strict `< radius²`) and
+  `noteleport_vetoed` (any marked area whose controller affects the entity and whose
+  area contains the source or the target). Three tests assert the cost/no-potion row
+  + 12/76/152/24 arithmetic, the veto rule (source/target/both-outside, y-band edges,
+  strict boundary, negative truncation, hostile/whitelist affectedness), and that no
+  potion effect is added.
+- **Glue** (`src/lib.rs`): `ENV_NOTELEPORT_MODULE` item→`"noteleport"` arm; the
+  controller's block-entity tick refreshes a marked area (position, radius, y band,
+  mode, player list) on every active tick while the module is installed and powered
+  (`markArea` per tick upstream), with the 200-tick countdown decremented in the same
+  tick (slice 36's measured placement, not `server_tick`); `ender_pearl_teleport`
+  classifies the owner through the host (online player by entity, mob, Monster
+  classification, name) and cancels on veto (`Flow::Cancel`, `event.cancelled`); the
+  loop-context `ender_entity_teleport` classifies from the kind string
+  (enderman/shulker are mobs and enemies) and cancels likewise.
+- **Content**: `tools/assemble_content.py` carries the jar's model, texture, syringe
+  recipe (inert data over `rftoolsutility:syringe`/`moduleplus_template`/
+  `minecraft:ender_pearl`), advancement, item definition, `horizon/item` declaration,
+  creative-tab entry and lang lines.
+- **Leg**: `tools/e2e-environmental20.sh`, environmental19 cloned and rewired
+  (noteleport in slot 0 → `rf=152`; then noteleport alone on a survival player →
+  inside pearl throw parsed unmoved/undamaged, outside throw parsed teleported with
+  5 damage; `SELFTEST_AT=environmental20`).
+
+### Deviations and content adaptations
+
+- **No per-player buff countdown.** Upstream's `BuffEModule.tick` also grants the
+  `BUFF_NOTELEPORT` player buff on its 180-tick cadence, but the veto itself never
+  reads that buff: `checkTeleport` consults the marked areas and
+  `isEntityAffected`, so a pearl thrown **into** the area by a player who never stood
+  in it is vetoed too. The port therefore carries only the area cache (the
+  countdown that matters is the area grace, refreshed every active tick), not a
+  player countdown with no consumer.
+- **Area grace instead of wall-clock revalidation.** Upstream stamps `lastTouched`
+  in milliseconds and, after 10 s stale, re-checks the live controller before
+  dropping the area; the port's 200-tick countdown lapses an unrefreshed area
+  outright. While a controller is active it refreshes every tick, so the two agree
+  wherever the harness can observe them.
+- **Dimension-blind area key.** Upstream keys areas by `GlobalPos`; the port keys by
+  block position alone (the teleport hooks are not told a dimension), the same
+  recorded simplification as the buff caches. With several controllers the countdown
+  also runs once per controller tick, so areas lapse fast in proportion — inherited
+  from slices 36–38.
+- **Any-area veto.** Upstream's loop overwrites its answer per matching area
+  (iteration-order dependent with overlapping controllers); the port vetoes when any
+  marked area matches. One controller in the harness; recorded.
+- **Entity-teleport leg gated but unproven in game.** The `ender_entity_teleport`
+  hook is implemented and its rule is the unit-tested `noteleport_vetoed`, but no
+  parsed enderman/shulker self-teleport was driven (a random mob teleport cannot be
+  scheduled honestly through `ctl`); that half is claimed only from the pin's
+  dispatch citations above, never as measured.
+- **No GUI, no renderer**, as in slices 20–38: modules are given by the harness
+  through `/rftoolsutility buffer`; the recipe is inert data (parent items
+  unported).
+- **No new upstream defect is adopted.** Twenty module items now carry twelve
+  distinct potion ids; noteleport is the fourth `BuffEModule` carried (via the
+  marked-area veto, where featherfalling/featherfallingplus used `living_fall` and
+  flight the abilities write).
+
+### Red → green (unit, verbatim)
+
+```
+test runtime::tests::noteleport_vetoes_a_teleport_from_or_into_a_marked_area_only_for_affected_entities ... FAILED
+  panicked at src/runtime.rs:2166:5: not yet implemented: slice 39 noteleport veto rule
+test runtime::tests::the_noteleport_module_pays_its_cost_and_names_no_potion ... FAILED
+  left: None   right: Some((0, 0.002))
+test result: FAILED. 247 passed; 2 failed        (slice39-red.log, exit 101)
+```
+
+(the third new test, `noteleport_adds_no_potion_effect`, already passed against the
+stub row's absence — recorded honestly, not hidden). The first green attempt then
+failed the seven-slot assertion `left: 76, right: 82` — slice 38's provisional
+82/164 mis-add, caught by the test before any code bent to it; the test now asserts
+the recomputed 76/152. Green: the same tests pass (`slice39-green.log`, exit 0);
+full suite **249 passed; 0 failed** (246 + 3 new).
+
+### Gate lines
+
+```
+$ cargo test --offline                                    249 passed; 0 failed          (build-slot rfu-39-test, exit 0)
+$ cargo clippy --all-targets --offline -- -D warnings     0 warnings (fmt --check clean) (build-slot rfu-39-clippy, exit 0)
+$ cargo horizon-mod build                                 Built ./target/horizon-mod/rftoolsutility.hmod (SDK 11cd443, three times, identical sha)
+$ cargo horizon-mod check rftoolsutility.hmod             rftoolsutility 0.2.39 (native-mod, format native-1/11cd4438f…/e59da909…, for 26.3)
+$ cargo horizon-mod fits … --build 11cd4438f…             11cd443  made for
+$ python3 ports/tools/verify-sdk-package.py rftoolsutility      1/1 package(s) verified
+```
+
+`HORIZON_SDK_BASE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite/ports/_shared/sdk/11cd443/channel`
+was exported for the `check`/`fits` call (scoped local lease, `BUILD_LOCAL=1` only
+there and for the `cargo fmt`/e2e legs whose scripts name absolute paths; all compile
+steps remote-forwarded with `BUILD_LOCAL` unset). Evidence logs:
+`../_shared/evidence/rftoolsutility/repin-11cd443/slice39-{red,green,sdk-test,clippy,fmt,build,build2,build3,check-fits,verify-sdk,launcher-build,ender-gate}.log`.
+The root `../_shared/evidence/rftoolsutility/sdk-test.log` that
+`verify-sdk-package.py` reads first was refreshed from this slice's full-suite log,
+so its `tests` line reads the current 249. The launcher game build compiled the new
+hooks against the pinned prebuilt game (`slice39-launcher-build.log`, exit 0).
+
+Evidence note: the canonical slice-31 selftest log (`e2e-0.2.31-selftest.log`,
+sha256 `93f05120…`, 17,152 B, trailing `EXIT:1`) was found **0 bytes again** during
+this slice (the recurrence slices 31–38 recorded) and restored verbatim from the
+build-slot e2e-guard copy
+(`ports/_shared/evidence/e2e-guard/rftoolsutility-20261210-201038-552867.log`,
+identical sha256) — recovery of a measured stream, not a re-run and not invented
+content. No evidence was deleted.
+
+### In game (evidence under `../_shared/evidence/rftoolsutility/repin-11cd443/`)
+
+`tools/e2e-environmental20.sh` on the launcher-built game (slice39-launcher-build.log,
+exit 0), one lease per leg, every log ending with its exit.
+
+| log | verdict |
+|---|---|
+| `e2e-0.2.39-default.log` | **PASS**, `EXIT:0` — EN20-0–EN20-4 |
+| `e2e-0.2.39-selftest.log` | **FAIL: SELFTEST environmental20: the inside pearl throw left the player at [202.5,101.0,0.5] health 20.0, unmoved and undamaged as the artefact requires, expected the assertion inverted**, `EXIT:1` |
+
+Parsed transcript (radius 20, y 100..104 → volume 6283); every claim is a
+nonce-pinned field or a parsed `ctl state` value:
+
+```
+EN20-0: energy=0/500000 active=false mode=all radius=20 miny=100 maxy=104 rf=0 modules=0 effects=none nonce=1
+EN20-1: rf=378 modules=7 effects=minecraft:poison@1,minecraft:regeneration@2,…,minecraft:water_breathing@0 nonce=2
+EN20-2: rf=152 modules=7 effects=minecraft:regeneration@2,minecraft:haste@0,…,minecraft:water_breathing@0 nonce=3
+        the buffer fell 10640 FE = 70 x 152 FE/tick over 65 ticks (226 less per tick than the poison baseline)
+EN20-3: noteleport alone rf=24 modules=1 effects=none nonce=5;
+        inside throw: position [202.5,101.0,0.5] health 20.0 -> [202.5,101.0,0.5] health 20.0 (unmoved, undamaged);
+        outside throw: [230.5,101.0,0.5] health 20.0 -> [234.74,101.0,0.32] health 15.0 (teleported, pearl damage)
+EN20-4: give rftoolsutility:not_a_module -> rc=1, "unknown item rftoolsutility:not_a_module"
+```
+
+`SELFTEST=1` inverts the inside no-teleport assertion at EN20-3 and fails as
+designed (`FAIL: SELFTEST environmental20…`, `EXIT:1`), so EN20-3 can fail. No
+screenshot oracle exists for this leg (headless `--headless`, no rendered output to
+look at); the claims are the parsed `effects=`/`rf=` readouts and the parsed
+`ctl state` position/health values, stated explicitly rather than claimed as a
+visual check. Prior environmental legs (EN19 etc.) are unchanged by this slice and
+stay green under `check-e2e-logs.py --strict`.
+
+### Coverage after slice 39
+
+| family | status |
+|---|---|
+| `rftoolsutility:environmental_controller` (block, item, recipe, advancement, loot, texture) | tested — EN20-0: placed/read back; EN20-4: unknown id refused |
+| `rftoolsutility:noteleport_module` (**BuffEModule, marked-area teleport veto, 0.002**) | tested — EN20-2 (`rf=152`, no potion named, buffer 70×152) and EN20-3 (alone `rf=24`; inside pearl throw parsed unmoved `[202.5,101.0,0.5]` health 20→20, outside throw parsed teleported to `[234.74,101.0,0.32]` health 20→15) |
+| `noteleport` entity half (`ender_entity_teleport`: enderman/shulker self-teleport) | gated-but-unproven — hook implemented on the unit-tested veto rule; pin dispatch cited above; no parsed mob self-teleport driven (random, unschedulable honestly) |
+| `rftoolsutility:flight_module` (**BuffEModule, abilities.mayfly write/read-back, 0.004**) | tested — slice 38 EN19 leg (unchanged by this slice) |
+| `rftoolsutility:featherfallingplus_module` / `featherfalling_module` (**0.003/0.001**) | tested — slices 37/36 EN18/EN17 legs (unchanged) |
+| `rftoolsutility:speedplus_module` (`minecraft:speed`, 2, 0.003) | tested — slice 35 EN16 leg (unchanged) |
+| `rftoolsutility:saturationplus_module` (`minecraft:saturation`, 2, 0.003) | tested — slice 34 EN15 leg (unchanged) |
+| `rftoolsutility:hasteplus_module` (`minecraft:haste`, 2, 0.003) | tested — slice 33 EN14 leg (unchanged) |
+| `rftoolsutility:weakness_module` (`minecraft:weakness`, 1, 0.01) | tested — slice 32 EN13 leg (unchanged) |
+| `rftoolsutility:regeneration_module` / `regenerationplus_module` | tested — EN20-1–EN20-2: one id at amplifier 2 while both are present |
+| `rftoolsutility:haste_module`, `nightvision_module`, `luck_module`, `waterbreathing_module`, `poison_module` | tested — EN20-1–EN20-2: their distinct ids at amplifiers 0/0/0/0/1 in the same readout |
+| `rftoolsutility:glowing_module`, `blindness_module`, `slowness_module` | tested — slices 28/29/31 EN9/EN10/EN12 legs (unchanged) |
+| the 500,000 FE buffer, 20,000/tick fill and volume-scaled FE/tick | tested — EN20-2: 70×152; EN20-1: 378 restored |
+| the 7-slot module inventory, seven modules at once and the power timeout | tested — `modules=0/7/7/1`, `rf=0/378/152/24` |
+| the 180-tick cadence, 540-tick duration and six modes | exercised by slice 20's leg + unit rules (unchanged); noteleport area re-grant proved by the veto being live at both throws |
+| the player's own full effect list from stamped `LivingRef::effects` | tested — EN20-0 (`none`) through EN20-2 (six ids, none for noteleport); formatter unit test |
+| distinct-id `PotionEffectModule`s | **closed** — all twelve distinct ids carried (16 module items); none remains |
+| `+` second-amplifier potion variants (`regenerationplus_module`, `hasteplus_module`, `saturationplus_module`, `speedplus_module`) | **closed** — all four tested strongest-wins (slices 21/33/34/35) |
+| `BuffEModule`s (`peaceful_module`) | `blocked(no-player-buff-oracle)` — featherfalling (36), featherfallingplus (37), flight (38) and noteleport (this slice) are carried via `living_fall` / abilities / teleport veto; peaceful needs its spawn-veto surface — gate measured below |
+| the GUI, the syringe item and `EnvironmentalRenderer` | not ported (a menu / a missing item / a renderer) |
+| a `rftoolsbase:` recipe craft | `blocked(rftoolsbase:machine_frame)` — the parent port's items; the e2e gives the modules |
+
+Skills: superpowers/using-superpowers, writing-plans, test-driven-development, systematic-debugging, verification-before-completion; BeautifulRust/rust-best-practices (rust-review and rust-port did not apply: this is an additive clean-room module on an existing rule, neither an audit nor a translation)
+
+### Artifact
+
+| File | Size | SHA-256 | Entries |
+|---|---:|---|---:|
+| `rftoolsutility.hmod` (port root) | 334,611 B | `72964924581e14fa2e2981de865fa88f8dc0fb1cb967559e98a17a822e3ceb21` | 454 |
+
+Built three times with `rm -f Cargo.lock` before each (`cmp` identical — same
+sha256), **no packed `Cargo.lock`**. `check` names `11cd4438f…`/`e59da909…`,
+`fits --build 11cd4438f…` → `11cd443 made for`, `verify-sdk-package.py rftoolsutility`
+→ **1/1**.
+
+## Next slice
+
+The next `BuffEModule` is **`peaceful_module`**, the last of the family, and its
+gate was measured at this dispatch by grep (pin `11cd443`): upstream's mechanism is
+`PeacefulEModule.tick` marking its area every active tick
+(`PeacefulEModule.java:27-31`), and `ForgeEventHandlers.onEntitySpawnEvent`
+(`ForgeEventHandlers.java:237-248`) refusing an `Enemy` whose position lies in a
+peaceful area. The pin surface that can carry the refusal is the spawn-check pair in
+`crates/horizon-mod-vocab/src/hooks/mob_spawn_checks.rs`: 
+`mob_spawn_placement_check(dimension, kind, reason, pos, default_result, level,
+spawner, result)` — a listener sets `result = SpawnCheck::Fail` to force the check;
+it runs wherever the game calls `checkSpawnRules` (natural spawning, spawners,
+sieges, patrols). Gate first at dispatch on that write-back (a forced `Fail` must
+actually drop the spawn), classifying `kind` as an enemy through the stamped
+classification handle, with the area cache cloned from slice 39 (mark every active
+tick, grace countdown in the BE tick).
+
+Numbers re-derived at `f799314` — **with one upstream defect to fix, not adopt**:
+`createPeacefulModule()` passes `PEACEFUL_RFPERTICK` (`peacefulRFPerTick` default
+**0.001**, `EnvironmentalConfiguration.java:81-83`), but
+`PeacefulEModule.getRfPerTick()` returns `REGENERATION_RFPERTICK.get()` (0.0015)
+instead (`PeacefulEModule.java:18-21`) — the module charges the regeneration rate.
+The port should charge the peaceful rate it declares, **0.001**: trunc
+`(int)(0.001 × 6283) = 6`; seven-slot set with peaceful replacing poison
+`6+28+6+6+6+12+6 = 70`, `MODE_ALL` ×2 → **`rf=140`**; alone `rf=12`. Recorded as an
+upstream defect fixed in that slice's notes (evidence: the two files above).
+Registration `EnvironmentalModule.java:70`; recipe is the syringe kind over an
+iron-golem syringe (`fSf`/`EPE`/`fEf`, `E` = infused enderpearl,
+`EnvironmentalModule.java:427-435`).
+
+Concrete `ctl` check: clone `tools/e2e-environmental20.sh` as environmental21;
+peaceful in slot 0 (`rf=140`, still no potion named, buffer falls a positive
+multiple of 140 over 65 ticks); then peaceful alone (`rf=12`): a hostile mob spawn
+attempted inside the area is refused (parsed entity list shows no new hostile
+inside) while the same attempt outside spawns (parsed hostile present);
+`SELFTEST_AT=environmental21` inverts the inside-refusal assertion to `EXIT:1`.
+If the spawn-check `Fail` write-back is not honoured, stop as
+`blocked(peaceful-spawn-veto-not-honoured)` and name the next family from the
+remaining gap list.

@@ -1,6 +1,6 @@
 id = "rftoolsutility"
 name = "RFTools Utility"
-version = "0.2.38"
+version = "0.2.39"
 description = """A port of RFTools Utility for Horizon: the tank, a 32,000 mB fluid tank that holds
 one fluid at a time, takes and gives a bucket on a right click, exposes the fluid
 capability on every face and shows its fill level through the jar's own nine textures;
@@ -59,7 +59,10 @@ halved for 0.001 FE per tick per volume unit — and the featherfallingplus modu
 buffed player's fall damage entirely for 0.003 FE per tick per volume unit — and the flight
 module is a player buff, not a potion, that sets a buffed player's abilities to may-fly for
 0.004 FE per tick per volume unit and restores the old flying permission when the buff lapses,
-so twelve distinct potion ids over nineteen module items are carried and seven fit in the
+and the noteleport module is a player buff, not a potion — it marks its controller's area
+every active tick and vetoes a teleport whose source or target lies in a marked area for an
+affected entity for 0.002 FE per tick per volume unit — so twelve distinct potion ids over
+twenty module items are carried and seven fit in the
 artefact's slots at once.
 `/rftoolsutility environmental` reads the player's own full effect list
 (`effects=id@amp,…`) back from the game.

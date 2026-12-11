@@ -429,6 +429,14 @@ CARRIED_ASSETS = [
     "assets/rftoolsutility/textures/item/envmodules/flightmoduleitem.png",
     "data/rftoolsutility/advancement/recipes/misc/flight_module.json",
     "data/rftoolsutility/recipe/flight_module.json",
+    # Slice 39: the noteleport module. The artefact's createNoteleportModule() is
+    # BuffEModule-style NoTeleportEModule at 0.002 FE/tick/volume with no availability
+    # flag. Its jar files are carried exactly as the other modules' are (the syringe
+    # recipe over an enderman syringe is inert data).
+    "assets/rftoolsutility/models/item/noteleport_module.json",
+    "assets/rftoolsutility/textures/item/envmodules/noteleportmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/noteleport_module.json",
+    "data/rftoolsutility/recipe/noteleport_module.json",
 ]
 # Slice 8: the jar's `living/*` item tags, byte for byte. A spawner recipe's empty `object` is
 # upstream's "living?" form, and these tags are the yield a living item carries
@@ -603,6 +611,7 @@ TAB = {
         f"{MOD}:featherfalling_module",
         f"{MOD}:featherfallingplus_module",
         f"{MOD}:flight_module",
+        f"{MOD}:noteleport_module",
     ],
 }
 
@@ -951,6 +960,7 @@ LANG_KEYS = [
     "item.rftoolsutility.featherfalling_module",
     "item.rftoolsutility.featherfallingplus_module",
     "item.rftoolsutility.flight_module",
+    "item.rftoolsutility.noteleport_module",
     "message.rftoolsutility.environmental_controller.header",
     "message.rftoolsutility.regeneration_module.header",
     "message.rftoolsutility.regenerationplus_module.header",
@@ -971,6 +981,7 @@ LANG_KEYS = [
     "message.rftoolsutility.featherfalling_module.header",
     "message.rftoolsutility.featherfallingplus_module.header",
     "message.rftoolsutility.flight_module.header",
+    "message.rftoolsutility.noteleport_module.header",
     "message.rftoolsutility.shiftmessage",
     "message.rftoolsutility.tank.header",
     "message.rftoolsutility.tank.contents",
@@ -1324,6 +1335,7 @@ def main() -> None:
         "featherfalling_module",
         "featherfallingplus_module",
         "flight_module",
+        "noteleport_module",
     ):
         dump(
             assets / "items" / f"{name}.json",
@@ -1374,6 +1386,7 @@ def main() -> None:
         "featherfalling_module",
         "featherfallingplus_module",
         "flight_module",
+        "noteleport_module",
     ):
         dump(data_dir / "horizon" / "item" / f"{name}.json", {"template": "minecraft:stick"})
     dump(data_dir / "horizon" / "creative_tab" / f"{MOD}.json", TAB)

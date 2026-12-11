@@ -2117,6 +2117,64 @@ pub fn flight_restored_may_fly(old_allow: bool, instabuild: bool) -> bool {
     old_allow || instabuild
 }
 
+/// Slice 39: `EnvironmentalConfiguration.NOTELEPORT_RFPERTICK`
+/// (`noTeleportRFPerTick`, default 0.002) — FE per tick per unit of volume for the
+/// noteleport module. The artefact's `createNoteleportModule()` passes no availability
+/// flag, so there is no config boolean to bake.
+pub const NOTELEPORT_RF_PER_TICK: f32 = 0.002;
+/// Slice 39: `NoTeleportAreaManager.isTeleportPrevented` discards an area that has not
+/// been touched for 10 seconds (`System.currentTimeMillis() - 10000`); the port's area
+/// countdown is that window in ticks, refreshed on every active controller tick.
+pub const NOTELEPORT_AREA_GRACE_TICKS: i32 = 200;
+
+/// Slice 39: one marked no-teleport area (`NoTeleportAreaManager.NoTeleportArea` plus the
+/// fields its controller's `isEntityAffected` reads): the controller's block position, the
+/// horizontal radius and absolute y band it marked, its mode, and its player list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoTeleportArea {
+    pub pos: [i32; 3],
+    pub radius: i32,
+    pub miny: i32,
+    pub maxy: i32,
+    pub mode: String,
+    pub players: Vec<String>,
+}
+
+/// Slice 39: `NoTeleportArea.in`: the point is first truncated to a block position (the
+/// handler's `(int)` casts), its y must lie in `miny..=maxy`, and the horizontal squared
+/// distance from the controller's block position must be strictly below `radius²`.
+#[must_use]
+pub fn noteleport_area_contains(area: &NoTeleportArea, point: [f64; 3]) -> bool {
+    let block = [point[0] as i32, point[1] as i32, point[2] as i32];
+    if block[1] < area.miny || block[1] > area.maxy {
+        return false;
+    }
+    let dx = i64::from(block[0] - area.pos[0]);
+    let dz = i64::from(block[2] - area.pos[2]);
+    let radius = i64::from(area.radius);
+    dx * dx + dz * dz < radius * radius
+}
+
+/// Slice 39: `ForgeEventHandlers.checkTeleport` over the marked areas: the teleport is
+/// vetoed when the entity is affected by an area's controller and either the source or
+/// the target block position lies in that area.
+#[must_use]
+pub fn noteleport_vetoed(
+    areas: &[NoTeleportArea],
+    from: [f64; 3],
+    target: [f64; 3],
+    is_player: bool,
+    is_mob: bool,
+    is_enemy: bool,
+    player_name: Option<&str>,
+) -> bool {
+    areas.iter().any(|area| {
+        let listed = player_name.is_some_and(|name| area.players.iter().any(|n| n == name));
+        environmental_affected(&area.mode, is_player, is_mob, is_enemy, listed)
+            && (noteleport_area_contains(area, from) || noteleport_area_contains(area, target))
+    })
+}
+
 /// The artefact's carried module table: `(amplifier, FE/tick/volume)` per module id, read from
 /// `EnvironmentalControllerItem.create*Module()` and `EnvironmentalConfiguration`. Regeneration
 /// and regeneration+ name the same potion at amplifiers 0/2; haste, speed, night vision, luck,
@@ -2148,6 +2206,9 @@ pub fn environmental_module(id: &str) -> Option<(i32, f32)> {
         // Slice 38: flight — same BuffEModule shape, 0.004, no potion named; its
         // effect is the abilities.mayfly write in the glue.
         "flight" => Some((0, FLIGHT_RF_PER_TICK)),
+        // Slice 39: noteleport — same BuffEModule shape, 0.002, no potion named; its
+        // veto is the marked-area rule the controller tick feeds.
+        "noteleport" => Some((0, NOTELEPORT_RF_PER_TICK)),
         _ => None,
     }
 }
@@ -5736,6 +5797,189 @@ mod tests {
         );
         assert_eq!(
             environmental_effects(&["flight"]),
+            Vec::<(&str, i32)>::new()
+        );
+    }
+
+    // Slice 39: noteleport is a BuffEModule, not a potion effect. Its row carries the
+    // artefact's 0.002 FE/tick/volume (EnvironmentalConfiguration.java:108-110, no
+    // availability flag on createNoteleportModule, EnvironmentalControllerItem.java:123-126)
+    // and names NO potion; its veto is the marked-area rule below.
+    #[test]
+    fn the_noteleport_module_pays_its_cost_and_names_no_potion() {
+        assert_eq!(NOTELEPORT_RF_PER_TICK, 0.002);
+        assert_eq!(
+            environmental_module("noteleport"),
+            Some((0, NOTELEPORT_RF_PER_TICK))
+        );
+        assert_eq!(environmental_module_potion("noteleport"), None);
+        let volume = environmental_volume(20, 100, 104);
+        assert_eq!(volume, 6283);
+        assert_eq!(
+            environmental_module_total(&["noteleport"], volume),
+            12,
+            "(int)(0.002 x 6283) = 12"
+        );
+        // The installable seven-slot set with noteleport replacing poison:
+        // 12 + 28 + 6 + 6 + 6 + 12 + 6 = 76, doubled = 152; alone 12 x 2 = 24.
+        // (Slice 38's provisional "82/164" was a mis-add of this row; the recomputed
+        // 76/152 is what the game below is judged against.)
+        let seven = [
+            "noteleport",
+            "regenerationplus",
+            "haste",
+            "speed",
+            "nightvision",
+            "luck",
+            "waterbreathing",
+        ];
+        assert_eq!(environmental_module_total(&seven, volume), 76);
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&seven, volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            152
+        );
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&["noteleport"], volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            24
+        );
+    }
+
+    #[test]
+    fn noteleport_vetoes_a_teleport_from_or_into_a_marked_area_only_for_affected_entities() {
+        let area = NoTeleportArea {
+            pos: [200, 101, 0],
+            radius: 20,
+            miny: 100,
+            maxy: 104,
+            mode: "all".to_owned(),
+            players: Vec::new(),
+        };
+        let inside = [202.5, 101.0, 0.5];
+        let far_inside = [245.5, 101.0, 0.5];
+        let outside = [230.5, 101.0, 0.5];
+        // Source inside: vetoed although the pearl lands outside; target inside: vetoed
+        // although the source is outside (checkTeleport's two checks, in that order).
+        assert!(noteleport_vetoed(
+            std::slice::from_ref(&area),
+            inside,
+            far_inside,
+            true,
+            false,
+            false,
+            Some("Steve")
+        ));
+        assert!(noteleport_vetoed(
+            std::slice::from_ref(&area),
+            outside,
+            inside,
+            true,
+            false,
+            false,
+            Some("Steve")
+        ));
+        assert!(!noteleport_vetoed(
+            std::slice::from_ref(&area),
+            outside,
+            far_inside,
+            true,
+            false,
+            false,
+            Some("Steve")
+        ));
+        assert!(!noteleport_vetoed(
+            &[],
+            inside,
+            far_inside,
+            true,
+            false,
+            false,
+            Some("Steve")
+        ));
+        // The y band is inclusive at both ends on the truncated block y.
+        assert!(noteleport_area_contains(&area, [202.5, 104.9, 0.5]));
+        assert!(!noteleport_area_contains(&area, [202.5, 105.0, 0.5]));
+        assert!(!noteleport_area_contains(&area, [202.5, 99.9, 0.5]));
+        // Strict horizontal bound: exactly radius away is outside (`sqdist < sqradius`).
+        assert!(!noteleport_area_contains(&area, [220.0, 101.0, 0.0]));
+        assert!(noteleport_area_contains(&area, [219.9, 101.0, 0.0]));
+        // Truncation toward zero, as the handler's (int) casts: -0.9 lands in block 0.
+        let origin = NoTeleportArea {
+            pos: [0, 101, 0],
+            radius: 20,
+            miny: 100,
+            maxy: 104,
+            mode: "all".to_owned(),
+            players: Vec::new(),
+        };
+        assert!(noteleport_area_contains(&origin, [-0.9, 101.0, 0.0]));
+        assert!(!noteleport_area_contains(&origin, [-20.5, 101.0, 0.0]));
+        // Affected only: a hostile-mode area does not veto a player, but does an enderman;
+        // a whitelist-mode area vetoes only a listed player.
+        let hostile = NoTeleportArea {
+            mode: "hostile".to_owned(),
+            ..area.clone()
+        };
+        assert!(!noteleport_vetoed(
+            std::slice::from_ref(&hostile),
+            inside,
+            far_inside,
+            true,
+            false,
+            false,
+            Some("Steve")
+        ));
+        assert!(noteleport_vetoed(
+            &[hostile],
+            inside,
+            far_inside,
+            false,
+            true,
+            true,
+            None
+        ));
+        let whitelist = NoTeleportArea {
+            mode: "whitelist".to_owned(),
+            players: vec!["Steve".to_owned()],
+            ..area
+        };
+        assert!(noteleport_vetoed(
+            std::slice::from_ref(&whitelist),
+            inside,
+            far_inside,
+            true,
+            false,
+            false,
+            Some("Steve")
+        ));
+        assert!(!noteleport_vetoed(
+            &[whitelist],
+            inside,
+            far_inside,
+            true,
+            false,
+            false,
+            Some("Alex")
+        ));
+    }
+
+    #[test]
+    fn noteleport_adds_no_potion_effect() {
+        assert_eq!(
+            environmental_effects(&["noteleport", "haste"]),
+            vec![("minecraft:haste", 0)]
+        );
+        assert_eq!(
+            environmental_effects(&["noteleport"]),
             Vec::<(&str, i32)>::new()
         );
     }
