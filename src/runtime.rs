@@ -2091,6 +2091,32 @@ pub fn featherfalling_fall(
     (multiplier, cancelled)
 }
 
+/// Slice 38: `EnvironmentalConfiguration.FLIGHT_RFPERTICK`
+/// (`flightRFPerTick`, default 0.004) — FE per tick per unit of volume for the
+/// flight module. The artefact's `createFlightModule()` passes no availability
+/// flag, so there is no config boolean to bake.
+pub const FLIGHT_RF_PER_TICK: f32 = 0.004;
+/// Slice 38: `BuffEModule.MAXTICKS` (180) plus `BuffProperties.addBuff`'s 5-tick
+/// grace — the same duration as featherfalling, because both are `BuffEModule`s.
+pub const FLIGHT_BUFF_TICKS: i32 = 185;
+
+/// Slice 38: the flight grant rule (`BuffProperties.performBuffs`): while the
+/// flight buff is carried, a player's `mayfly` is set true (the old value is
+/// saved for the expiry restore). Players only (`BuffEModule.apply` returns
+/// false for every other entity), so this names the granted `may_fly` value.
+#[must_use]
+pub fn flight_granted_may_fly(kind: &str, buffed: bool) -> bool {
+    kind == "minecraft:player" && buffed
+}
+
+/// Slice 38: the flight expiry restore (`BuffProperties.performBuffs`): when the
+/// buff lapses, `mayfly` returns to the value saved before the grant, except a
+/// creative (`instabuild`) player always may fly.
+#[must_use]
+pub fn flight_restored_may_fly(old_allow: bool, instabuild: bool) -> bool {
+    old_allow || instabuild
+}
+
 /// The artefact's carried module table: `(amplifier, FE/tick/volume)` per module id, read from
 /// `EnvironmentalControllerItem.create*Module()` and `EnvironmentalConfiguration`. Regeneration
 /// and regeneration+ name the same potion at amplifiers 0/2; haste, speed, night vision, luck,
@@ -2119,6 +2145,9 @@ pub fn environmental_module(id: &str) -> Option<(i32, f32)> {
         "featherfalling" => Some((0, FEATHERFALLING_RF_PER_TICK)),
         // Slice 37: the plus twin — same BuffEModule shape, 0.003, no potion named.
         "featherfallingplus" => Some((0, FEATHERFALLINGPLUS_RF_PER_TICK)),
+        // Slice 38: flight — same BuffEModule shape, 0.004, no potion named; its
+        // effect is the abilities.mayfly write in the glue.
+        "flight" => Some((0, FLIGHT_RF_PER_TICK)),
         _ => None,
     }
 }
@@ -5628,6 +5657,85 @@ mod tests {
         );
         assert_eq!(
             environmental_effects(&["featherfallingplus"]),
+            Vec::<(&str, i32)>::new()
+        );
+    }
+
+    // Slice 38: flight is a BuffEModule, not a potion effect. Its row carries
+    // the artefact's 0.004 FE/tick/volume (EnvironmentalConfiguration.java:66-68,
+    // no availability flag on createFlightModule, EnvironmentalControllerItem.java:87-92)
+    // and names NO potion; its effect is abilities.mayfly=true while BUFF_FLIGHT
+    // is carried (BuffProperties.java:103-118), players only.
+    #[test]
+    fn the_flight_module_pays_its_cost_and_names_no_potion() {
+        assert_eq!(FLIGHT_RF_PER_TICK, 0.004);
+        assert_eq!(
+            environmental_module("flight"),
+            Some((0, FLIGHT_RF_PER_TICK))
+        );
+        assert_eq!(environmental_module_potion("flight"), None);
+        let volume = environmental_volume(20, 100, 104);
+        assert_eq!(volume, 6283);
+        assert_eq!(
+            environmental_module_total(&["flight"], volume),
+            25,
+            "(int)(0.004 x 6283) = 25"
+        );
+        // The installable seven-slot set with flight replacing poison:
+        // 25 + 28 + 6 + 6 + 6 + 12 + 6 = 89, doubled = 178; alone 25 x 2 = 50.
+        let seven = [
+            "flight",
+            "regenerationplus",
+            "haste",
+            "speed",
+            "nightvision",
+            "luck",
+            "waterbreathing",
+        ];
+        assert_eq!(environmental_module_total(&seven, volume), 89);
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&seven, volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            178
+        );
+        assert_eq!(
+            environmental_rf_needed(
+                environmental_module_total(&["flight"], volume),
+                ENVIRONMENTAL_MOB_MULTIPLIER,
+                0.0,
+                false,
+            ),
+            50
+        );
+    }
+
+    #[test]
+    fn flight_grants_may_fly_to_a_buffed_player_only_and_restores_on_expiry() {
+        assert!(flight_granted_may_fly("minecraft:player", true));
+        assert!(!flight_granted_may_fly("minecraft:player", false));
+        assert!(
+            !flight_granted_may_fly("minecraft:zombie", true),
+            "BuffEModule applies to players only (apply() returns false otherwise)"
+        );
+        // Expiry restore: the saved value wins, except creative always may fly.
+        assert!(!flight_restored_may_fly(false, false));
+        assert!(flight_restored_may_fly(true, false));
+        assert!(flight_restored_may_fly(false, true));
+        assert!(flight_restored_may_fly(true, true));
+    }
+
+    #[test]
+    fn flight_adds_no_potion_effect() {
+        assert_eq!(
+            environmental_effects(&["flight", "haste"]),
+            vec![("minecraft:haste", 0)]
+        );
+        assert_eq!(
+            environmental_effects(&["flight"]),
             Vec::<(&str, i32)>::new()
         );
     }

@@ -39,7 +39,8 @@
     "rftoolsutility:slowness_module",
     "rftoolsutility:weakness_module",
     "rftoolsutility:featherfalling_module",
-    "rftoolsutility:featherfallingplus_module"
+    "rftoolsutility:featherfallingplus_module",
+    "rftoolsutility:flight_module"
   ],
   "title": "itemGroup.rftoolsutility"
 }

@@ -56,9 +56,9 @@ use mod_api::{
     Hand, Hooks, Host, HostBlockStates, HostSide, HostTransaction, ITEM_FLUIDS, ITEMS, Identifier,
     InteractionResult, IsSignalSourceEvent, ItemKey, ItemPart, ItemPlace, ItemStack, LevelHost,
     LevelRef, LivingFallEvent, LoopContext, MobCategory, ModContainer, ModEnergyBuffer,
-    ModFluidTanks, NeighbourUpdate, OnBlockPlacedByEvent, PlayerRef, RecipeInput,
-    RegisterCommandsEvent, Registrar, RegistrationContext, RunModCommandEvent, ServerHost,
-    ServerTickEvent, SpawnReason, Tag, Text, UseItemOnBlockEvent, UsePhase, fluid_util,
+    ModFluidTanks, NeighbourUpdate, OnBlockPlacedByEvent, PlayerRef, PlayerToggleFlightEvent,
+    RecipeInput, RegisterCommandsEvent, Registrar, RegistrationContext, RunModCommandEvent,
+    ServerHost, ServerTickEvent, SpawnReason, Tag, Text, UseItemOnBlockEvent, UsePhase, fluid_util,
 };
 use std::sync::{Mutex, OnceLock};
 
@@ -70,23 +70,25 @@ use runtime::{
     CRAFTER_RECEIVE, CRAFTER_SLOTS, CheckStack, Click, CounterData, CounterState, CraftMode,
     CrafterTier, DamageMode, ENVIRONMENTAL_CAPACITY, ENVIRONMENTAL_EFFECT_DURATION,
     ENVIRONMENTAL_MOB_MULTIPLIER, ENVIRONMENTAL_RECEIVE, FEATHERFALLING_BUFF_TICKS,
-    FEATHERFALLINGPLUS_BUFF_TICKS, GHOST_INPUT, GHOST_RESULT, HIGH_YIELD, InvCheckerData,
-    LOW_YIELD, LogicInputs, LogicTable, MATTER_STORAGE, MAX_BEAM_DISTANCE, MatterSource, MobRecipe,
-    RECEIVER_CAPACITY, RECEIVER_RECEIVE, RF_PER_TICK, RedstoneChannels, SENSOR_OFF, SENSOR_ON,
-    SPAWNER_CAPACITY, SPAWNER_RECEIVE, SensorKind, SequencerData, SequencerMode, SequencerState,
-    Speed, TRANSMITTER_CAPACITY, TRANSMITTER_RECEIVE, Tank, TimerData, TimerState, add_matter,
-    analog_branch, analog_neighbours, analog_output, analyzer_due, analyzer_status, beam_due,
-    beam_reach, beam_send, bucket_click, carried, check_output, clamped, counter_signal,
-    counter_tick as run_counter_tick, environmental_affected, environmental_default_maxy,
-    environmental_default_miny, environmental_default_mode, environmental_default_radius,
-    environmental_due, environmental_effects, environmental_in_area, environmental_module_total,
+    FEATHERFALLINGPLUS_BUFF_TICKS, FLIGHT_BUFF_TICKS, GHOST_INPUT, GHOST_RESULT, HIGH_YIELD,
+    InvCheckerData, LOW_YIELD, LogicInputs, LogicTable, MATTER_STORAGE, MAX_BEAM_DISTANCE,
+    MatterSource, MobRecipe, RECEIVER_CAPACITY, RECEIVER_RECEIVE, RF_PER_TICK, RedstoneChannels,
+    SENSOR_OFF, SENSOR_ON, SPAWNER_CAPACITY, SPAWNER_RECEIVE, SensorKind, SequencerData,
+    SequencerMode, SequencerState, Speed, TRANSMITTER_CAPACITY, TRANSMITTER_RECEIVE, Tank,
+    TimerData, TimerState, add_matter, analog_branch, analog_neighbours, analog_output,
+    analyzer_due, analyzer_status, beam_due, beam_reach, beam_send, bucket_click, carried,
+    check_output, clamped, counter_signal, counter_tick as run_counter_tick,
+    environmental_affected, environmental_default_maxy, environmental_default_miny,
+    environmental_default_mode, environmental_default_radius, environmental_due,
+    environmental_effects, environmental_in_area, environmental_module_total,
     environmental_rf_needed, environmental_volume, featherfalling_fall, fill_level,
-    format_channels, in_beam, invchecker_countdown, invchecker_due, invchecker_signal, logic_cell,
-    logic_neighbours, logic_output, parse_channels, placements, plan, receiver_output,
-    receiver_ready, recipe_for, result_range, rising_edge, sensor_due, sensor_front, sensor_sees,
-    sensor_signal, sequencer_tick as run_sequencer_tick, spawn_at, spawn_cycle, spend, start_cost,
-    start_time, steps, timer_signal, timer_tick as run_timer_tick, transmitter_update,
-    wire_forward, wire_loop_allows, wire_output, wire_source,
+    flight_granted_may_fly, flight_restored_may_fly, format_channels, in_beam,
+    invchecker_countdown, invchecker_due, invchecker_signal, logic_cell, logic_neighbours,
+    logic_output, parse_channels, placements, plan, receiver_output, receiver_ready, recipe_for,
+    result_range, rising_edge, sensor_due, sensor_front, sensor_sees, sensor_signal,
+    sequencer_tick as run_sequencer_tick, spawn_at, spawn_cycle, spend, start_cost, start_time,
+    steps, timer_signal, timer_tick as run_timer_tick, transmitter_update, wire_forward,
+    wire_loop_allows, wire_output, wire_source,
 };
 
 /// The tank block and its item (`TankModule.TANK`).
@@ -576,6 +578,12 @@ const ENV_FEATHERFALLING_MODULE: &str = "rftoolsutility:featherfalling_module";
 /// `living_fall` hook cancelling a buffed player's fall; the buff itself is the per-entity
 /// countdown in [`FEATHERFALLINGPLUS_BUFFS`].
 const ENV_FEATHERFALLINGPLUS_MODULE: &str = "rftoolsutility:featherfallingplus_module";
+/// Slice 38: `EnvironmentalControllerItem.createFlightModule()` — a `BuffEModule`
+/// (not a potion effect) at 0.004 FE/tick/volume, no availability flag. Its sprout is
+/// the `set_abilities` write: `abilities.mayfly = true` while `BUFF_FLIGHT` is carried
+/// (`BuffProperties.performBuffs`), restored on expiry; the countdown is
+/// [`FLIGHT_BUFFS`].
+const ENV_FLIGHT_MODULE: &str = "rftoolsutility:flight_module";
 /// The saved `EnvironmentalData` fields and the tick state the jar keeps beside the energy and
 /// items (`EnvironmentalControllerTileEntity.saveAdditional`): radius, bounds, mode, the player
 /// blacklist/whitelist, its `active` flag, the power timeout and the module's own cadence.
@@ -685,6 +693,95 @@ fn tick_featherfallingplus_buffs() {
         *ticks -= 1;
         *ticks > 0
     });
+}
+
+/// Slice 38: the flight buff countdowns — the same shape as [`FEATHERFALLING_BUFFS`],
+/// decremented by the same controller block-entity tick. Unlike the featherfalling
+/// buffs, expiry has a visible effect on the player: upstream's `performBuffs`
+/// restores the `mayfly` value saved at grant (or true for a creative player) and
+/// stops flight when it drops, which [`tick_flight_buffs`] hands back for clearing.
+static FLIGHT_BUFFS: Mutex<std::collections::BTreeMap<u32, i32>> =
+    Mutex::new(std::collections::BTreeMap::new());
+/// Slice 38: each flight-buffed player's `may_fly` as it was before the grant
+/// (upstream's `oldAllowFlying`, saved when `allowFlying` first turns true), so the
+/// expiry in `environmental_tick` can restore it instead of guessing.
+static FLIGHT_OLD_ALLOW: Mutex<std::collections::BTreeMap<u32, bool>> =
+    Mutex::new(std::collections::BTreeMap::new());
+
+fn flight_buffed(entity: u32) -> bool {
+    FLIGHT_BUFFS
+        .lock()
+        .expect("the flight buff cache is never poisoned")
+        .get(&entity)
+        .is_some_and(|ticks| *ticks > 0)
+}
+
+/// Writes one player's `may_fly` through the stamped server handle, preserving every
+/// other ability field; dropping `may_fly` also stops flight, as upstream does.
+/// Answers whether the write landed.
+fn set_player_may_fly(host: &mut dyn ServerHost, player: PlayerRef, may_fly: bool) -> bool {
+    let Some(mut abilities) = player.abilities(&*host) else {
+        return false;
+    };
+    if abilities.may_fly == may_fly {
+        return true;
+    }
+    abilities.may_fly = may_fly;
+    if !may_fly {
+        abilities.flying = false;
+    }
+    player.set_abilities(host, abilities)
+}
+
+/// Grants the flight buff to one player: on the first grant the player's current
+/// `may_fly` is saved (upstream's `oldAllowFlying`), the countdown refreshes, and
+/// `may_fly` is written true through `set_abilities`.
+fn grant_flight(host: &mut dyn ServerHost, player: PlayerRef) {
+    let entity = player.entity().id();
+    if !flight_buffed(entity) {
+        let old_allow = player.may_fly(&*host).unwrap_or(false);
+        FLIGHT_OLD_ALLOW
+            .lock()
+            .expect("the flight old-allow cache is never poisoned")
+            .insert(entity, old_allow);
+    }
+    FLIGHT_BUFFS
+        .lock()
+        .expect("the flight buff cache is never poisoned")
+        .insert(entity, FLIGHT_BUFF_TICKS);
+    if flight_granted_may_fly("minecraft:player", true) {
+        let _ = set_player_may_fly(host, player, true);
+    }
+}
+
+/// One controller tick of the flight countdowns; answers the `(entity, old_allow)`
+/// pairs whose buff expired this tick, for `may_fly` to be restored by the caller
+/// (which holds the host).
+fn tick_flight_buffs() -> Vec<(u32, bool)> {
+    let mut expired = Vec::new();
+    {
+        let mut buffs = FLIGHT_BUFFS
+            .lock()
+            .expect("the flight buff cache is never poisoned");
+        let mut gone = Vec::new();
+        for (entity, ticks) in buffs.iter_mut() {
+            *ticks -= 1;
+            if *ticks <= 0 {
+                gone.push(*entity);
+            }
+        }
+        for entity in gone {
+            buffs.remove(&entity);
+            expired.push(entity);
+        }
+    }
+    let mut old = FLIGHT_OLD_ALLOW
+        .lock()
+        .expect("the flight old-allow cache is never poisoned");
+    expired
+        .into_iter()
+        .map(|entity| (entity, old.remove(&entity).unwrap_or(false)))
+        .collect()
 }
 
 /// One recipe the crafter was taught (`CrafterData.recipes[i]`): the engine recipe it names
@@ -4125,6 +4222,8 @@ fn environmental_module_ids(host: &dyn Host, slots: &[Option<ItemStack>]) -> Vec
                 Some("featherfalling")
             } else if id == ENV_FEATHERFALLINGPLUS_MODULE {
                 Some("featherfallingplus")
+            } else if id == ENV_FLIGHT_MODULE {
+                Some("flight")
             } else {
                 None
             }
@@ -4161,6 +4260,30 @@ fn environmental_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEven
     // once-per-tick for its own level (the energy spend below proves it).
     tick_featherfalling_buffs();
     tick_featherfallingplus_buffs();
+    // Slice 38: an expired flight buff restores the player's saved `may_fly` (or
+    // true for a creative player) here, in the same tick that expired it, through
+    // the stamped `set_abilities` handle — upstream's performBuffs expiry branch.
+    let expired_flight = tick_flight_buffs();
+    if !expired_flight.is_empty()
+        && let Some(level) = ticking_level(&*host)
+    {
+        let players = level.online_players(&*host).unwrap_or_default();
+        for (entity, old_allow) in expired_flight {
+            let Some(player) = players
+                .iter()
+                .copied()
+                .find(|player| player.entity().id() == entity)
+            else {
+                continue;
+            };
+            let instabuild = player
+                .abilities(&*host)
+                .map(|abilities| abilities.instabuild)
+                .unwrap_or(false);
+            let restored = flight_restored_may_fly(old_allow, instabuild);
+            let _ = set_player_may_fly(host, player, restored);
+        }
+    }
     let pos = event.pos;
     let timeout = read_int(&event.entity.nbt, KEY_ENV_TIMEOUT);
     if timeout > 0 {
@@ -4251,6 +4374,7 @@ fn environmental_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEven
     // returns false for every other entity, so non-players never gain it).
     let featherfalling = modules.contains(&"featherfalling");
     let featherfallingplus = modules.contains(&"featherfallingplus");
+    let flight = modules.contains(&"flight");
     for entity in entities {
         let Some(at) = entity.position(&*host) else {
             continue;
@@ -4273,6 +4397,12 @@ fn environmental_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEven
         }
         if featherfallingplus && is_player {
             grant_featherfallingplus(entity.id());
+        }
+        if flight
+            && is_player
+            && let Some(player) = player
+        {
+            grant_flight(host, player);
         }
         let Some(living) = host.living(entity) else {
             continue;
@@ -4394,11 +4524,19 @@ fn environmental_readout(
         _ => Vec::new(),
     };
     let effect_list = format_effect_list(&effects);
+    // Slice 38: the reading player's own `may_fly` from the stamped
+    // `PlayerRef::may_fly` handle — the read-back the flight grant is judged by.
+    let may_fly = match source {
+        CommandSource::Player { player, .. } => player
+            .may_fly(host)
+            .map_or_else(|| "none".to_owned(), |value| value.to_string()),
+        _ => "none".to_owned(),
+    };
     let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
     format!(
         "/rftoolsutility: Environmental controller at {pos:?}: energy={energy}/{ENVIRONMENTAL_CAPACITY} \
          active={active} mode={mode} radius={radius} miny={miny} maxy={maxy} rf={needed} modules={modules} \
-         effect={id} amplifier={amplifier} effects={effect_list}{suffix}"
+         effect={id} amplifier={amplifier} effects={effect_list} may_fly={may_fly}{suffix}"
     )
 }
 
@@ -4936,6 +5074,35 @@ impl Hooks for Mod {
             return Flow::Cancel;
         }
         Flow::Continue
+    }
+
+    /// Slice 38: `player_toggle_flight` — a player starting flight is refused
+    /// unless they carry the flight buff or may already fly (creative/spectator
+    /// abilities). Vanilla honours a toggle only for a player who may fly, and
+    /// the flight module's grant writes exactly that permission, so a buffed
+    /// survival player is allowed and an unbuffed one is sent their abilities
+    /// back, as vanilla does for what it refuses.
+    fn player_toggle_flight(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut PlayerToggleFlightEvent<'_>,
+    ) -> Flow {
+        if !event.flying {
+            return Flow::Continue;
+        }
+        let Some(player) = host.player(event.player) else {
+            return Flow::Continue;
+        };
+        let buffed = flight_buffed(player.entity().id());
+        let allowed = player
+            .abilities(&*host)
+            .is_some_and(|abilities| abilities.instabuild || abilities.may_fly);
+        if flight_granted_may_fly("minecraft:player", buffed) || allowed {
+            Flow::Continue
+        } else {
+            event.cancelled = true;
+            Flow::Cancel
+        }
     }
 
     /// `BlockDropsEvent`: a broken tank's own item carries the tank's contents, so placing the
