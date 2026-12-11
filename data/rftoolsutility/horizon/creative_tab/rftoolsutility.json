@@ -44,7 +44,8 @@
     "rftoolsutility:noteleport_module",
     "rftoolsutility:peaceful_module",
     "rftoolsutility:charged_porter",
-    "rftoolsutility:advanced_charged_porter"
+    "rftoolsutility:advanced_charged_porter",
+    "rftoolsutility:syringe"
   ],
   "title": "itemGroup.rftoolsutility"
 }

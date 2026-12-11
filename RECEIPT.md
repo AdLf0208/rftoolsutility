@@ -1,11 +1,11 @@
-# Package receipt — rftoolsutility 0.2.42
+# Package receipt — rftoolsutility 0.2.43
 
 | field | value |
 |---|---|
-| version | `0.2.42` |
+| version | `0.2.43` |
 | file | `rftoolsutility.hmod` |
-| bytes | 358,529 |
-| sha256 | `4887a956d6bbf1446e54d72bd39d5552c4db5d59c41731148b8147e69cc50830` |
+| bytes | 365,294 |
+| sha256 | `afe46d10d6833e4a0e524ff8b17ff2f411ee534014045313507601d16a76a0e2` |
 | source | this tag — the tree here is the source that produced the archive |
 | game | 26.3 |
 | horizon | `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` |

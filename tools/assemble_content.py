@@ -461,6 +461,14 @@ CARRIED_ASSETS = [
     "assets/rftoolsutility/textures/item/advchargedporteriteml0.png",
     "data/rftoolsutility/advancement/recipes/misc/advanced_charged_porter.json",
     "data/rftoolsutility/recipe/advanced_charged_porter.json",
+    # Slice 43: the syringe. The jar's item model keys six frames on the
+    # `rftoolsutility:level` item property (a client override); the port carries
+    # the base texture and generates a plain handheld model below (the overrides
+    # are dropped — recorded deviation). Its recipe's `c:ingots/iron` tag is
+    # upgraded to 26.3's ingredient form below.
+    "assets/rftoolsutility/textures/item/syringeitem0.png",
+    "data/rftoolsutility/advancement/recipes/misc/syringe.json",
+    "data/rftoolsutility/recipe/syringe.json",
 ]
 # Slice 8: the jar's `living/*` item tags, byte for byte. A spawner recipe's empty `object` is
 # upstream's "living?" form, and these tags are the yield a living item carries
@@ -639,6 +647,7 @@ TAB = {
         f"{MOD}:peaceful_module",
         f"{MOD}:charged_porter",
         f"{MOD}:advanced_charged_porter",
+        f"{MOD}:syringe",
     ],
 }
 
@@ -991,6 +1000,7 @@ LANG_KEYS = [
     "item.rftoolsutility.peaceful_module",
     "item.rftoolsutility.charged_porter",
     "item.rftoolsutility.advanced_charged_porter",
+    "item.rftoolsutility.syringe",
     "message.rftoolsutility.environmental_controller.header",
     "message.rftoolsutility.regeneration_module.header",
     "message.rftoolsutility.regenerationplus_module.header",
@@ -1015,6 +1025,9 @@ LANG_KEYS = [
     "message.rftoolsutility.peaceful_module.header",
     "message.rftoolsutility.charged_porter.header",
     "message.rftoolsutility.advanced_charged_porter.header",
+    "message.rftoolsutility.syringe.header",
+    "message.rftoolsutility.syringe.level",
+    "message.rftoolsutility.syringe.mob",
     "message.rftoolsutility.shiftmessage",
     "message.rftoolsutility.tank.header",
     "message.rftoolsutility.tank.contents",
@@ -1372,6 +1385,7 @@ def main() -> None:
         "peaceful_module",
         "charged_porter",
         "advanced_charged_porter",
+        "syringe",
     ):
         dump(
             assets / "items" / f"{name}.json",
@@ -1393,6 +1407,15 @@ def main() -> None:
         {
             "parent": "minecraft:item/handheld",
             "textures": {"layer0": f"{MOD}:item/advchargedporteriteml0"},
+        },
+    )
+    # Slice 43: the syringe's model, same shape (base frame only; the jar's six
+    # level-keyed frames are dropped — recorded deviation).
+    dump(
+        assets / "models" / "item" / "syringe.json",
+        {
+            "parent": "minecraft:item/handheld",
+            "textures": {"layer0": f"{MOD}:item/syringeitem0"},
         },
     )
     dump(assets / "lang" / "en_us.json", {key: lang[key] for key in LANG_KEYS})
@@ -1444,6 +1467,7 @@ def main() -> None:
         "peaceful_module",
         "charged_porter",
         "advanced_charged_porter",
+        "syringe",
     ):
         dump(data_dir / "horizon" / "item" / f"{name}.json", {"template": "minecraft:stick"})
     dump(data_dir / "horizon" / "creative_tab" / f"{MOD}.json", TAB)

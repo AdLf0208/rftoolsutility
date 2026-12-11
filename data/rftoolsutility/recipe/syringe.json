@@ -1,0 +1,17 @@
+{
+  "category": "misc",
+  "key": {
+    "i": "#c:ingots/iron",
+    "z": "minecraft:glass_bottle"
+  },
+  "pattern": [
+    "i  ",
+    " i ",
+    "  z"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rftoolsutility:syringe"
+  },
+  "type": "minecraft:crafting_shaped"
+}

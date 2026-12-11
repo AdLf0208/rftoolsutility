@@ -56,12 +56,13 @@ use mod_api::{
     EffectKey, EnderEntityTeleportEvent, EnderPearlTeleportEvent, EnergyHandler, Flow,
     FluidResource, FluidStack, Hand, Hooks, Host, HostBlockStates, HostSide, HostTransaction,
     ITEM_FLUIDS, ITEMS, Identifier, InteractionResult, InventoryTickEvent, IsSignalSourceEvent,
-    ItemComponentHandler, ItemKey, ItemPart, ItemPlace, ItemStack, LevelHost, LevelRef,
-    LivingFallEvent, LoopContext, MobCategory, MobSpawnPlacementCheckEvent, ModContainer,
+    ItemComponentHandler, ItemInteractMobEvent, ItemKey, ItemPart, ItemPlace, ItemStack, LevelHost,
+    LevelRef, LivingFallEvent, LoopContext, MobCategory, MobSpawnPlacementCheckEvent, ModContainer,
     ModEnergyBuffer, ModFluidTanks, MouseScrollingEvent, NeighbourUpdate, OnBlockPlacedByEvent,
-    PlayerRef, PlayerToggleFlightEvent, RecipeInput, RegisterCommandsEvent, Registrar,
-    RegistrationContext, RunModCommandEvent, ServerHost, ServerTickEvent, SpawnCheck, SpawnReason,
-    Tag, Text, Transaction, UseItemEvent, UseItemOnBlockEvent, UseOnEvent, UsePhase, fluid_util,
+    OnLeftClickEntityEvent, PlayerRef, PlayerToggleFlightEvent, RecipeInput, RegisterCommandsEvent,
+    Registrar, RegistrationContext, RunModCommandEvent, ServerHost, ServerTickEvent, SpawnCheck,
+    SpawnReason, Tag, Text, Transaction, UseItemEvent, UseItemOnBlockEvent, UseItemOnEvent,
+    UseOnEvent, UsePhase, fluid_util,
 };
 use std::sync::{Mutex, OnceLock};
 
@@ -80,9 +81,9 @@ use runtime::{
     PEACEFUL_AREA_GRACE_TICKS, PORTER_CAPACITY, PorterAdd, PorterData, PorterTick,
     RECEIVER_CAPACITY, RECEIVER_RECEIVE, RF_PER_TICK, RedstoneChannels, SENSOR_OFF, SENSOR_ON,
     SPAWNER_CAPACITY, SPAWNER_RECEIVE, SensorKind, SequencerData, SequencerMode, SequencerState,
-    Speed, TRANSMITTER_CAPACITY, TRANSMITTER_RECEIVE, Tank, TimerData, TimerState, add_matter,
-    analog_branch, analog_neighbours, analog_output, analyzer_due, analyzer_status, beam_due,
-    beam_reach, beam_send, bucket_click, carried, check_output, clamped, counter_signal,
+    Speed, SyringeData, TRANSMITTER_CAPACITY, TRANSMITTER_RECEIVE, Tank, TimerData, TimerState,
+    add_matter, analog_branch, analog_neighbours, analog_output, analyzer_due, analyzer_status,
+    beam_due, beam_reach, beam_send, bucket_click, carried, check_output, clamped, counter_signal,
     counter_tick as run_counter_tick, environmental_affected, environmental_default_maxy,
     environmental_default_miny, environmental_default_mode, environmental_default_radius,
     environmental_due, environmental_effects, environmental_in_area, environmental_module_total,
@@ -93,8 +94,9 @@ use runtime::{
     porter_add_target, porter_cycle, porter_receive_tiered, porter_start_bonus, porter_tick,
     receiver_output, receiver_ready, recipe_for, result_range, rising_edge, sensor_due,
     sensor_front, sensor_sees, sensor_signal, sequencer_tick as run_sequencer_tick, spawn_at,
-    spawn_cycle, spend, start_cost, start_time, steps, timer_signal, timer_tick as run_timer_tick,
-    transmitter_update, wire_forward, wire_loop_allows, wire_output, wire_source,
+    spawn_cycle, spend, start_cost, start_time, steps, syringe_capture, syringe_is_full,
+    syringe_percent, timer_signal, timer_tick as run_timer_tick, transmitter_update, wire_forward,
+    wire_loop_allows, wire_output, wire_source,
 };
 
 /// The tank block and its item (`TankModule.TANK`).
@@ -258,6 +260,13 @@ const KEY_PORTER_TARGETS: &str = "targets";
 static PORTER_ITEM: OnceLock<ItemKey> = OnceLock::new();
 /// The advanced porter's item, resolved once in `register`.
 static ADVANCED_PORTER_ITEM: OnceLock<ItemKey> = OnceLock::new();
+
+/// `SpawnerModule.SYRINGE` (slice 43): the essence-capture item.
+const SYRINGE: &str = "rftoolsutility:syringe";
+/// `SpawnerModule.ITEM_SYRINGE_DATA`: the `{mob, level}` component the capture writes.
+const SYRINGE_COMPONENT: &str = "rftoolsutility:syringe_data";
+const KEY_SYRINGE_MOB: &str = "mob";
+const KEY_SYRINGE_LEVEL: &str = "level";
 
 /// A porter stack a use still owes its hand: a player-inventory write made inside the click's
 /// own transaction is undone when that transaction ends (measured at this pin, slice 2), so the
@@ -1871,12 +1880,42 @@ fn spawner_energy() -> ModEnergyBuffer {
 }
 
 /// The spawner's Part: its block entity and its spawn tick. No container and no menu: the mob
-/// setting is the syringe slot upstream fills, and this slice has no syringe, so the harness
-/// writes the setting instead.
+/// setting is the syringe slot upstream fills; since slice 43 a filled syringe used on the
+/// block writes the setting too (`use_on` below), and `/rftoolsutility mob` remains the
+/// harness's direct write.
 struct SpawnerPart;
 
 #[mod_api::horizon_part]
-impl BlockPart for SpawnerPart {}
+impl BlockPart for SpawnerPart {
+    /// A filled syringe used on the spawner sets its mob (`testSyringe`'s outcome,
+    /// through the block instead of upstream's GUI slot — slice 43's recorded
+    /// deviation: this port's spawner has no menu, so the click is the slot).
+    /// The syringe is not consumed, as upstream's slot keeps it; an unfilled
+    /// syringe, a syringe naming no spawner recipe, or any other item passes.
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        let click = event.click;
+        let stack = click.stack?;
+        if stack.item().id(&*host) != SYRINGE {
+            return None;
+        }
+        let data = syringe_data_of(stack)?;
+        if !syringe_is_full(&data) {
+            return None;
+        }
+        let mob = data.mob.as_deref()?;
+        let player = host.player(click.player)?;
+        let level = player.level(&*host)?;
+        let answer = set_mob(host, level, click.pos, mob);
+        if answer.contains("no spawner recipe") {
+            return None;
+        }
+        Some(InteractionResult::Success)
+    }
+}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for SpawnerPart {
@@ -4610,6 +4649,155 @@ impl EnergyHandler for PorterEnergy {
 }
 
 // ---------------------------------------------------------------------------
+// The syringe (slice 43): the captured essence on the item, and the spawner it feeds
+// ---------------------------------------------------------------------------
+
+/// The syringe state out of its `syringe_data` compound (`SyringeData.CODEC`'s
+/// `{mob?, level}`): no `mob` key is a null mob, no `level` key the create-default -1.
+fn syringe_of(body: &Compound) -> SyringeData {
+    SyringeData {
+        mob: read_text(body, KEY_SYRINGE_MOB),
+        level: read_int_or(body, KEY_SYRINGE_LEVEL, -1),
+    }
+}
+
+/// The syringe state a stack carries, or `None` when it has no `syringe_data`
+/// component (upstream's null data, which its capture starts from `(null, 0)`).
+fn syringe_data_of(stack: &ItemStack) -> Option<SyringeData> {
+    let patch = stack.components().map(|components| components.as_nbt())?;
+    match tag(patch, SYRINGE_COMPONENT) {
+        Some(Tag::Compound(body)) => Some(syringe_of(body)),
+        _ => None,
+    }
+}
+
+/// The `syringe_data` compound `data` writes (the mob only when one is stored).
+fn syringe_body(data: &SyringeData) -> Compound {
+    let mut body = Compound::new();
+    if let Some(mob) = &data.mob {
+        write_text(&mut body, KEY_SYRINGE_MOB, mob);
+    }
+    write_int(&mut body, KEY_SYRINGE_LEVEL, data.level);
+    body
+}
+
+/// Write `data` onto `stack` as the `syringe_data` component patch.
+fn write_syringe(stack: &mut ItemStack, data: &SyringeData) {
+    let mut patch = Compound::new();
+    put(
+        &mut patch,
+        SYRINGE_COMPONENT,
+        Tag::Compound(syringe_body(data)),
+    );
+    let _ = stack.apply_components(&patch);
+}
+
+/// The syringe's harness readout: the stored mob (or `none`), the injection
+/// level and its percent, as one line. An absent component reads the fresh
+/// syringe (`none`, level 0, percent 0 — `SyringeItem.getLevel`'s null arm).
+fn syringe_readout(data: Option<&SyringeData>, nonce: Option<&str>) -> String {
+    let (mob, level) = match data {
+        Some(data) => (data.mob.as_deref().unwrap_or("none"), data.level),
+        None => ("none", 0),
+    };
+    let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+    format!(
+        "/rftoolsutility: syringe mob={mob} level={level} percent={}{suffix}",
+        syringe_percent(level)
+    )
+}
+
+/// One capture on `entity` of type `kind`, written onto the held syringe through
+/// the deferred hand queue (a write inside the click's own transaction is undone
+/// at this pin — the slice-2/41 finding). The target must be a living entity
+/// (upstream's `instanceof LivingEntity`); anything else, and a capture that
+/// changes nothing (already full), answers false. `kind` is the type id the
+/// hooks already carry.
+fn syringe_try_capture(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    hand: Hand,
+    stack: &ItemStack,
+    entity: i32,
+    kind: &str,
+) -> bool {
+    let Some(entity_ref) = u32::try_from(entity).ok().and_then(|id| host.entity(id)) else {
+        return false;
+    };
+    if host.living(entity_ref).is_none() {
+        return false;
+    }
+    let mut data = syringe_data_of(stack).unwrap_or(SyringeData {
+        mob: None,
+        level: 0,
+    });
+    if !syringe_capture(&mut data, Some(kind)) {
+        return false;
+    }
+    let mut next = stack.clone();
+    write_syringe(&mut next, &data);
+    queue_porter_stack(host, player, hand, stack.clone(), next);
+    true
+}
+
+/// The syringe's ItemPart (`SyringeItem`): a right-click on a living mob
+/// captures it (`item_interact_mob`), and a left-click blow does the same
+/// without being cancelled (upstream's `onLeftClickEntity` returns the
+/// super's false, so the blow lands). At this pin the left-click hook is
+/// dispatched only to LAN guests (`lan_actions/interaction.rs:580`), never to
+/// the world's own player, whose blows run `attack_mob` without it — so the
+/// own player's capture rides the right-click interact, the recorded
+/// deviation; the left-click arm keeps upstream's shape for guests.
+struct SyringePart;
+
+#[mod_api::horizon_part]
+impl ItemPart for SyringePart {
+    fn item_interact_mob(
+        &self,
+        host: HostSide,
+        event: &mut ItemInteractMobEvent<'_>,
+    ) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else {
+            return None;
+        };
+        let player = host.players().acting_player()?;
+        let captured = syringe_try_capture(
+            &mut *host,
+            player,
+            event.hand,
+            event.stack,
+            event.entity,
+            event.kind,
+        );
+        Some(if captured {
+            InteractionResult::Success
+        } else {
+            InteractionResult::Pass
+        })
+    }
+
+    fn on_left_click_entity(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut OnLeftClickEntityEvent<'_>,
+    ) -> Flow {
+        let Some(player) = host.player(event.player) else {
+            return Flow::Continue;
+        };
+        let _ = syringe_try_capture(
+            host,
+            player,
+            Hand::Main,
+            event.stack,
+            event.entity,
+            event.kind,
+        );
+        // Upstream does not cancel the blow: the mob is hurt as ever.
+        Flow::Continue
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Reading the world
 // ---------------------------------------------------------------------------
 
@@ -4779,10 +4967,12 @@ fn is_fluid_container(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand) 
 // ---------------------------------------------------------------------------
 
 /// The jar's `rftoolsutility:syringe` recipe serializes a module recipe. The port carries the
-/// regeneration module's file verbatim; the syringe item and `module_template` are not ported, so
-/// the kind is registered as a **data table** (like `rftoolsutility:spawner`) — without it the game
+/// regeneration module's file verbatim; the syringe item landed in slice 43, but
+/// `module_template` is not carried and no headless grid-craft drive exists, so the kind stays
+/// registered as a **data table** (like `rftoolsutility:spawner`) — without it the game
 /// crashes on load with "unregistered recipe serializer rftoolsutility:syringe". No grid matches or
-/// assembles it: the harness gives the module, as it gives every machine block.
+/// assembles it: the harness gives the module, as it gives every machine block. The recipe's
+/// consumption rule (its mob at percent ≥ 100) is [`syringe_matches_recipe`] in the runtime.
 #[derive(Clone, Debug, PartialEq, mod_api::Wire)]
 struct SyringeValue {
     result: String,
@@ -5675,6 +5865,11 @@ impl Hooks for Mod {
                 ADVANCED_PORTER_CAPACITY,
             )))
         });
+        // Slice 43: the syringe — its capture rides in the `syringe_data` component
+        // (declared in `component_types` below), written by its ItemPart's
+        // entity interactions.
+        let syringe_item = r.item_key(SYRINGE);
+        r.item_part(syringe_item, SyringePart);
         // The carried regeneration-module recipe names this serializer; registering it as a data
         // kind (not a grid recipe) is what lets the game load the jar's file at all.
         r.register_crafting_recipe_serializer("rftoolsutility:syringe", SyringeRecipeKind);
@@ -5684,6 +5879,8 @@ impl Hooks for Mod {
     /// (`TeleporterModule.ITEM_CHARGEDPORTER_DATA`), which the porter item's uses write.
     fn component_types(&self, _context: &RegistrationContext, event: &mut ComponentTypesEvent<'_>) {
         event.types.push(PORTER_COMPONENT.to_owned());
+        // Slice 43: the syringe's `{mob, level}` (`SpawnerModule.ITEM_SYRINGE_DATA`).
+        event.types.push(SYRINGE_COMPONENT.to_owned());
     }
 
     /// `UseItemOnBlockEvent` at the block phase: the tank's container click, taken before the
@@ -6143,6 +6340,11 @@ impl Hooks for Mod {
         event
             .commands
             .push(Command::new("rftoolsutility porter-cycle <dir:word>"));
+        // Slice 43: the syringe's harness readout — the held syringe's stored mob, level
+        // and percent (upstream shows them in its tooltip and use message).
+        event
+            .commands
+            .push(Command::new("rftoolsutility syringe [nonce:word]"));
         // Slice 10: the passive destination analyzer's readout (upstream's checks are GUI/beam).
         event.commands.push(Command::new(
             "rftoolsutility analyzer <pos:block_pos> [nonce:word]",
@@ -6306,6 +6508,7 @@ impl Hooks for Mod {
                     | "porter"
                     | "porter-set"
                     | "porter-cycle"
+                    | "syringe"
                     | "analyzer"
                     | "sensor"
                     | "sensor-set"
@@ -6356,6 +6559,31 @@ impl Hooks for Mod {
                     cost("minecraft:blaze")
                 ),
             );
+            return Flow::Cancel;
+        }
+        // `syringe` names the held item, like `porter`: it answers before the `<pos>` gate
+        // with the held syringe's stored mob/level/percent (slice 43).
+        if literals.as_slice() == ["rftoolsutility", "syringe"] {
+            let nonce = match invocation.argument("nonce") {
+                Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+                _ => None,
+            };
+            let CommandSource::Player { player, .. } = event.source else {
+                feedback(host, "No syringe in hand.");
+                return Flow::Cancel;
+            };
+            let held = host
+                .living(player.entity())
+                .and_then(|living| living.hand_item(&*host, Hand::Main));
+            match held {
+                Some(held) if held.item().id(&*host) == SYRINGE => {
+                    feedback(
+                        host,
+                        &syringe_readout(syringe_data_of(&held).as_ref(), nonce),
+                    );
+                }
+                _ => feedback(host, "No syringe in hand."),
+            }
             return Flow::Cancel;
         }
         // `porter`/`porter-set` name the held item, not a block: like `recipes` they answer
@@ -8834,6 +9062,41 @@ mod tests {
         assert_eq!(buffer.max_extract, 0, "upstream's spawner only consumes");
         assert!(buffer.insert_faces.iter().all(|face| *face));
         assert!(buffer.extract_faces.iter().all(|face| !*face));
+    }
+
+    // -- slice 43: the syringe's component and readout ---------------------------
+
+    #[test]
+    fn a_syringe_round_trips_through_its_component_compound() {
+        let filled = SyringeData {
+            mob: Some("minecraft:cow".to_owned()),
+            level: runtime::MAX_MOB_INJECTIONS,
+        };
+        assert_eq!(syringe_of(&syringe_body(&filled)), filled);
+        // The create-default (null mob, -1) writes no mob key, as upstream's codec does.
+        let mut fresh_body = Compound::new();
+        write_int(&mut fresh_body, KEY_SYRINGE_LEVEL, -1);
+        assert_eq!(syringe_body(&SyringeData::default()), fresh_body);
+        assert_eq!(syringe_of(&fresh_body), SyringeData::default());
+        // A body with a mob but no level is the -1 default at that mob.
+        let mut half = Compound::new();
+        write_text(&mut half, KEY_SYRINGE_MOB, "minecraft:witch");
+        assert_eq!(
+            syringe_of(&half),
+            SyringeData {
+                mob: Some("minecraft:witch".to_owned()),
+                level: -1,
+            }
+        );
+        assert_eq!(
+            syringe_readout(Some(&filled), Some("7")),
+            "/rftoolsutility: syringe mob=minecraft:cow level=10 percent=100 nonce=7"
+        );
+        assert_eq!(
+            syringe_readout(None, None),
+            "/rftoolsutility: syringe mob=none level=0 percent=0",
+            "an absent component is the fresh syringe"
+        );
     }
 
     // -- the matter beamer's glue (slice 8) --------------------------------------

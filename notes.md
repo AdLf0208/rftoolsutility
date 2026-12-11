@@ -9325,3 +9325,214 @@ a non-living target and `SELFTEST_AT=<leg>` inversion fail as designed. If the
 entity-interaction surface cannot write the stack headlessly, stop as
 `blocked(syringe-interaction-surface)` and name the next gap (`teleport_probe`
 from the Teleporters row).
+
+## Slice 43 — the syringe item (0.2.43, 2026-12-12, SDK 11cd443)
+
+Slice 42's `## Next slice` named the **syringe item** verbatim (above).
+**Pin:** Horizon `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`, horizon-mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, mod API `0.2`, game 26.3.
+**Version 0.2.43.** Class **content**, tier **machines** (an item component
+written by an entity interaction, read by the spawner and the module recipes).
+Recorded in `SLICE43-PLAN.md` with the gate verdicts before any code.
+
+This slice was implemented by a predecessor session cancelled by the provider
+mid-flight, then finished by a respawn: the respawn re-ran the whole ladder and
+the syringe legs fresh on byte-identical package bytes (sha256 below) and
+adopted the predecessor's porter legs, which were run fresh on that same sha
+and verified from their logs. The one harness change in the respawn is the
+`interact-entity` timeout below.
+
+### Gate first (held-item entity interaction) — OPEN on the capture pieces
+
+| piece | verdict | evidence |
+|---|---|---|
+| held-item entity interaction, target mob id | open | `ItemPart::item_interact_mob`: pin hook `crates/horizon-mod-vocab/src/hooks/item_interact_mob.rs:4-21` (`hand`, `entity`, `kind`, `stack`); own-player dispatch `item_actions.rs:96-171`; campaign precedent industrialforegoing's mobduplicator capture |
+| left-click dispatch to the world's own player | **absent** | the only caller of `native_left_click_entity_event` is the LAN-guest path (`lan_actions/interaction.rs:580`); the own player's blow never reaches it. Upstream's exact hook `on_left_click_entity` (`item_attack.rs:4-22`) stays wired for guests; the own player's capture rides the right-click interact (deviation below) |
+| living-entity test | open | `LivingHost::living` (`host/living.rs:7-15`) — exactly upstream's `instanceof LivingEntity` |
+| component write on the held stack | open | slice-41/42 porter precedent: declared component type + `Tag::Compound` body + deferred held-slot write (`queue_porter_stack`) |
+| filled syringe feeds the spawner | open, deviation | upstream reads a GUI slot (`SpawnerTileEntity.testSyringe`); this port's spawner has no menu, so a filled syringe used on the spawner block sets the mob instead (same outcome, recorded below) |
+| filled syringe feeds a module recipe (grid craft) | `blocked(module-recipe-grid-craft)` | the `rftoolsutility:syringe` serializer stays registered inert; a real grid craft needs the `module_template` item (not carried) and a headless crafting-grid drive. The consumption rule (mob at percent ≥ 100) is unit-proved in the runtime |
+| model level frames 0–5 | not ported | client `level` item property; the port carries the base frame (porter precedent) |
+
+The `blocked(syringe-interaction-surface)` fallback was **not** taken.
+
+### Derived numbers (jar/upstream at f799314, re-derived this slice)
+
+| Number | Value | Source |
+|---|---|---|
+| component | `SyringeData {mob?, level}`, default `(null, -1)`, persistent + network sync | `SyringeData.java:12-17,25-27`; registered `rftoolsutility:syringe_data` (`SpawnerModule.java:87-91`); item `stacksTo(1)` (`SyringeItem.java:55-57`) |
+| capture | **left-click** on a `LivingEntity`: a new mob stores level 1, the same mob +1 (a stored −1 counts 0 first), capped at `maxMobInjections` | `SyringeItem.java:88-99,161-188`; `SpawnerConfiguration.java:46-48` |
+| percent / full | percent = `level*100/10`; full = level ≥ 10 with a mob | `SyringeItem.java:67-70`; `SpawnerTileEntity.testSyringe:135-170` |
+| spawner feeding | slot syringe sets the mob only at full level with a spawner recipe; a mob change clears matter; the syringe is **not** consumed | `SpawnerTileEntity.java:135-170` |
+| module recipes | grid syringe must name the recipe's mob at percent ≥ 100 | `SyringeBasedRecipe.java:62-80` |
+| recipe | diagonal 2 iron ingots + glass bottle | jar `data/rftoolsutility/recipe/syringe.json` (tag upgraded to `c:ingots/iron`) |
+| leg arithmetic | cow recipe: cost 800 FE, needs `0.1,0.2,20` (observed SY4/SY6) | spawner recipe table (slice 4) |
+
+### Implementation
+
+- `src/runtime.rs`: `MAX_MOB_INJECTIONS = 10`, `SyringeData {mob: Option<String>,
+  level: i32}` (default `(None, -1)`), `syringe_capture` (non-living/empty
+  inert; different mob resets to 1; same mob +1 capped), `syringe_percent`,
+  `syringe_is_full`, `syringe_matches_recipe`.
+- `src/lib.rs`: `SYRINGE_COMPONENT = "rftoolsutility:syringe_data"` declared in
+  `component_types`; body encode/decode (`syringe_of`/`syringe_body`,
+  `syringe_data_of`/`write_syringe`); `SyringePart` — `item_interact_mob`
+  capture answering `Success`/`Pass`, `on_left_click_entity` capture answering
+  `Continue` (upstream's uncancelled blow); spawner `use_item_on` feeding (full
+  syringe + known spawner recipe → `set_mob`, `Success`, syringe kept); the
+  `/rftoolsutility syringe [nonce]` readout of the held syringe.
+- Content via `tools/assemble_content.py`: syringe item declaration, handheld
+  model on the jar's base frame, jar texture, shaped recipe (iron diagonal +
+  bottle), advancement, lang, creative-tab entry; manifest bumped to **0.2.43**.
+
+### Deviations (recorded, not reproduced silently)
+
+- **Own-player capture rides the right-click interact, not upstream's
+  left-click blow.** At this pin the left-click hook is dispatched only to LAN
+  guests; the world's own player never reaches it, so it cannot fire or be
+  proved for the `ctl` player. The left-click arm is kept upstream-shaped
+  (uncancelled) for guests; a user notices: right-clicking a mob with the
+  syringe captures where upstream asks for a left-click blow.
+- **Spawner feeding is a block use, not a GUI slot.** `testSyringe`'s outcome
+  (mob set only at level ≥ 10 with a spawner recipe, matter cleared on change,
+  syringe not consumed) is preserved; persistence-while-slotted is not modelled
+  (the port's spawner has no container — the slice-4 deviation).
+- **Module grid crafts stay inert data**: `blocked(module-recipe-grid-craft)`
+  above; the recipe-matching rule is unit-proved, the craft is not legs-proved.
+- **Model level frames (0–5) not ported**: only the base frame ships.
+- **Harness**: `ctl interact-entity` on the cow may never reply in this
+  environment although the capture lands server-side (measured: the raw call
+  hung past 60 s while the readout already read `cow/1/10` —
+  `slice43b-probe-interact2.log`; two full-leg reds at the guard's 900 s idle
+  kill, `slice43b-e2e-red1-hang.log` / `slice43b-e2e-red2-hang.log`). The leg
+  bounds that one call with `timeout 30` (`interact_entity_timed`) and asserts
+  on the parsed readout with retries, exactly as its assertions already did.
+
+### Red → green (unit, verbatim)
+
+```
+test result: FAILED. 265 passed; 6 failed; 0 ignored; 0 measured; 0 filtered out
+  runtime::tests::a_fresh_syringe_captures_a_living_mob_at_level_one ... FAILED (not yet implemented)
+  (+5 more syringe tests)
+```
+
+(`slice43-red.log`, predecessor.) Green, re-run fresh by the respawn:
+`slice43b-green.log` — **272 passed; 0 failed** (265 + 6 runtime + 1 glue:
+component round-trip and the readout line).
+
+### Gate lines
+
+```
+$ cargo test --offline                                    272 passed; 0 failed          (build-slot rfu-43b-test, exit 0)
+$ cargo fmt --check && cargo clippy … -D warnings         clean, 0 warnings             (build-slot rfu-43b-lint, exit 0)
+$ cargo horizon-mod build                                 Built (SDK 11cd443, twice, identical sha afe46d10…)
+$ cargo horizon-mod check rftoolsutility.hmod             rftoolsutility 0.2.43 (native-mod, format native-1/11cd4438f…/e59da909…, for 26.3)
+$ cargo horizon-mod fits … --build 11cd4438f…             11cd443  made for
+$ python3 ports/tools/verify-sdk-package.py rftoolsutility      1/1 package(s) verified
+```
+
+Compile steps were remote-forwarded (`BUILD_LOCAL` unset) for test/lint;
+`BUILD_LOCAL=1` was scoped to the build ×2, check/fits, the launcher game
+build and the e2e legs (the port's standing ladder — the game build and the
+legs name absolute paths). The launcher game was rebuilt fresh for the legs
+(`slice43b-launcher-build.log`, exit 0 after launcher-lock retries against a
+concurrent native build). The root `../_shared/evidence/rftoolsutility/sdk-test.log`
+was refreshed from `slice43b-green.log` after the last slot run (a remote pull
+had overwritten it with an 85-test log), so the verifier reads 272. The
+slice-31 selftest log was found 0 B again and restored byte-identical from the
+guard copy (17,152 B, sha256 `93f05120…`), as in slice 42.
+
+### In game (evidence under `../_shared/evidence/rftoolsutility/repin-11cd443/`)
+
+`tools/e2e-syringe.sh` on the launcher-built game, one lease per leg, every log
+ending with its exit. Headless parsed readout only — no rendered output is
+claimed for this leg.
+
+| log | verdict |
+|---|---|
+| `e2e-0.2.43-syringe-default.log` | **PASS**, `EXIT:0` — SY0–SY7 (fresh respawn run) |
+| `e2e-0.2.43-syringe-selftest.log` | **FAIL: SELFTEST capture: the syringe captured the cow at level 1, expected it to stay empty (the inverted assertion proves the capture can fail)**, `EXIT:1` (fresh) |
+| `e2e-0.2.43-default.log` | **PASS**, `EXIT:0` — slice-42 advanced porter AP0–AP6, re-run fresh by the predecessor on this package's identical sha |
+| `e2e-0.2.43-selftest.log` | **FAIL: SELFTEST arrival…**, `EXIT:1` — slice-42 inversion, same adoption |
+| `e2e-0.2.43-porter-default.log` | **PASS**, `EXIT:0` — slice-41 porter CP0–CP5, same adoption |
+| `e2e-0.2.43-porter-selftest.log` | **FAIL: SELFTEST teleport…**, `EXIT:1` — slice-41 inversion, same adoption |
+
+Parsed transcript (SY legs; every claim a nonce-pinned field):
+
+```
+SY0: syringe mob=none level=0 percent=0 nonce=1
+SY1: spawner mob=none (empty syringe inert) nonce=2
+SY2: syringe mob=minecraft:cow level=1 percent=10 nonce=3   (SELFTEST inverts here)
+SY3: levels 2..10 (percent 20..100), eleventh capped at 10/100 nonce=4..13
+SY4: spawner mob=minecraft:cow cost=800 needs=0.1,0.2,20 nonce=14; syringe kept 10/100 nonce=15
+SY5: fresh syringe on a dropped item entity: mob=none level=0 percent=0 nonce=16
+SY6: fed spawner: spawned=1, energy=199200/200000 nonce=17
+SY7: give rftoolsutility:not_a_syringe -> rc=1 "unknown item rftoolsutility:not_a_syringe"
+```
+
+The environmental legs (slices 36–40) touch no syringe code and stay green
+under `check-e2e-logs.py --strict` in this run — disclosed untouched-paths per
+the slice-41/42 precedent, not re-run fresh.
+
+### Coverage after slice 43
+
+| family | status |
+|---|---|
+| `rftoolsutility:syringe` (item, model base frame, texture, recipe, advancement, lang) | tested — SY0 fresh read; SY7 unknown id refused; recipe carried, craft not legs-proved (deviation above) |
+| capture on a living mob (new mob level 1, same mob +1 capped at 10) | tested — SY2/SY3 parsed `mob=minecraft:cow level=1..10 percent=100`, eleventh capped; survival |
+| non-living target inert | tested — SY5 dropped-item click leaves `none/0/0`; unit: `syringe_capture(None)` inert |
+| different-mob reset | unit-proved (`capturing_a_different_mob_resets_the_level_to_one`); not legs-proved |
+| percent/full arithmetic | unit-proved (0/10/90/100, −1 reads −10 as upstream); SY2/SY3 parsed |
+| filled syringe feeds the spawner (mob set, cost/needs parsed, syringe kept) | tested — SY1 empty inert, SY4 `cow/800/0.1,0.2,20` unconsumed, SY6 `spawned=1` |
+| module recipe consumption (mob at percent ≥ 100) | unit-proved (`syringe_matches_recipe`); grid craft `blocked(module-recipe-grid-craft)` |
+| left-click capture for the world's own player | `blocked(left-click-own-player-dispatch)` — pin dispatches it to LAN guests only; right-click rides instead, left-click arm wired for guests |
+| model level frames 0–5 | not ported (client item property; base frame only) |
+| porter CP0–CP5 + advanced AP0–AP6 (slices 41–42) | tested — re-run fresh by the predecessor on this package (`e2e-0.2.43-*.log`), adopted after the respawn's byte-identical rebuild |
+| the environmental controller legs EN17–EN21 (slices 36–40) | tested — unchanged by this slice, green under `check-e2e-logs.py --strict` this run |
+
+Skills: superpowers/using-superpowers, writing-plans, test-driven-development, systematic-debugging, verification-before-completion; BeautifulRust/rust-best-practices (rust-review and rust-port did not apply: this is an additive clean-room variant on the slice-41/42 component surface, neither an audit nor a translation)
+
+### Artifact
+
+| File | Size | SHA-256 | Entries |
+|---|---:|---|---:|
+| `rftoolsutility.hmod` (port root) | 365,294 B | `afe46d10d6833e4a0e524ff8b17ff2f411ee534014045313507601d16a76a0e2` | 478 |
+
+Built twice with `rm -f Cargo.lock` before each (identical sha256, and
+identical to the predecessor's build), **no packed `Cargo.lock`**. `check`
+names `11cd4438f…`/`e59da909…`, `fits --build 11cd4438f…` → `11cd443 made for`,
+`verify-sdk-package.py rftoolsutility` → **1/1** (272 tests).
+
+### Changelog for 0.2.43
+
+> Supersedes 0.2.42. Adds the syringe (`rftoolsutility:syringe`): the item
+> that captures a living mob's essence into its `rftoolsutility:syringe_data`
+> component (`{mob, level}`). A right-click on a living mob captures it
+> (upstream: a left-click blow — at this pin the left-click hook reaches LAN
+> guests only, so the world's own player captures on the right-click; the
+> left-click arm is wired upstream-shaped for guests): a new mob stores level
+> 1, each repeat injection raises it to at most 10, and a full syringe
+> (level 10) used on the spawner sets the mob the spawner spawns, unconsumed.
+> `/rftoolsutility syringe` reads back the stored mob, level and percent.
+> Proved in game (tools/e2e-syringe.sh, SY0–SY7): fresh reads `none/0/0`; an
+> empty syringe on the spawner sets no mob; survival capture of a cow parses
+> `minecraft:cow` at level 1 rising to 10/100 with the eleventh capped; the
+> filled syringe sets the spawner to `minecraft:cow` (cost 800) and the fed
+> spawner spawns; a fresh syringe on a non-living target stays empty; unknown
+> ids refused; `SELFTEST_AT=capture` inversion `EXIT:1`; slice-41/42 porter
+> legs re-run green on this package.
+
+## Next slice
+
+The next recorded gap is the **teleport probe** (`## Gaps (the rest of the mod)`
+→ Teleporters: `teleport_probe`; the slice-43 brief's named fallback). Tier
+**machines**+logic (the probe item's use on the teleporter family). Gate first
+on the pin's held-item use-on-block surface for the transmitter/receiver ids
+and on the item component riding the porter declaration pattern. Concrete
+`ctl` check: a survival player uses the probe on a dialed transmitter, the
+readout parses the probed destination/readiness it stores; using it on an
+undialed transmitter and `SELFTEST_AT=<leg>` inversion fail as designed. If
+the probe's target state cannot be read headlessly, stop as
+`blocked(teleport-probe-surface)` and name the next gap (the module-recipe
+grid craft `blocked(module-recipe-grid-craft)` from slice 43, or the
+`screens` family).

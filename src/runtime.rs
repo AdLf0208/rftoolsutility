@@ -1092,6 +1092,75 @@ pub fn porter_cycle(data: &mut PorterData, next: bool, resolvable: &[bool]) -> b
     false
 }
 
+// Slice 43: the syringe (`SyringeItem`/`SyringeData`). A left-click on a living entity captures
+// its essence: a new mob stores level 1, the same mob increments up to
+// `SpawnerConfiguration.maxMobInjections` (default 10). A full syringe (level 10) is what the
+// spawner slot and the syringe module recipes accept.
+
+/// `SpawnerConfiguration.maxMobInjections` (default 10): the injections a full extraction takes.
+pub const MAX_MOB_INJECTIONS: i32 = 10;
+
+/// What a syringe carries on its stack (`SyringeData`): the captured mob id and the injection
+/// level. The fresh default is `(None, -1)` (`SyringeData.createDefault`); a stack with no
+/// component at all is the glue's `None`, and capture starts it from `(None, 0)` upstream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyringeData {
+    pub mob: Option<String>,
+    pub level: i32,
+}
+
+impl Default for SyringeData {
+    fn default() -> Self {
+        SyringeData {
+            mob: None,
+            level: -1,
+        }
+    }
+}
+
+/// One capture (`SyringeItem.onLeftClickEntity`): `target` is the clicked living entity's type
+/// id, `None` for a non-living target. A non-living or empty target changes nothing. A
+/// different mob than the stored one stores it at level 1; the same mob increments (a stored
+/// -1 counts as 0 first), capped at [`MAX_MOB_INJECTIONS`]. Answers whether the data changed.
+pub fn syringe_capture(data: &mut SyringeData, target: Option<&str>) -> bool {
+    let Some(target) = target.filter(|target| !target.is_empty()) else {
+        return false;
+    };
+    if data.mob.as_deref() == Some(target) {
+        let level = if data.level == -1 { 0 } else { data.level };
+        let next = (level + 1).min(MAX_MOB_INJECTIONS);
+        if next == data.level {
+            return false;
+        }
+        data.level = next;
+    } else {
+        data.mob = Some(target.to_owned());
+        data.level = 1;
+    }
+    true
+}
+
+/// The essence percent `SyringeItem.getLevel` shows: `level * 100 / maxMobInjections`
+/// (integer division; a stored -1 reads -10, as upstream's arithmetic does).
+#[must_use]
+pub fn syringe_percent(level: i32) -> i32 {
+    level * 100 / MAX_MOB_INJECTIONS
+}
+
+/// Whether the syringe is full (`SpawnerTileEntity.testSyringe`): a mob is stored at at least
+/// [`MAX_MOB_INJECTIONS`].
+#[must_use]
+pub fn syringe_is_full(data: &SyringeData) -> bool {
+    data.mob.is_some() && data.level >= MAX_MOB_INJECTIONS
+}
+
+/// Whether the syringe satisfies a syringe module recipe for `mob`
+/// (`SyringeBasedRecipe.matches`): the stored mob is the recipe's mob at percent ≥ 100.
+#[must_use]
+pub fn syringe_matches_recipe(data: &SyringeData, mob: &str) -> bool {
+    data.mob.as_deref() == Some(mob) && syringe_percent(data.level) >= 100
+}
+
 // Slice 10: the destination analyzer. Upstream's analyzer block is passive — it has no block
 // entity and no redstone output. Its whole effect is to let a dialed transmitter run
 // `MatterTransmitterTileEntity.checkReceiverStatus` every 20 ticks: the transmitter's status
@@ -3876,6 +3945,112 @@ mod tests {
         none.target = None;
         assert!(!porter_cycle(&mut none, true, &all));
         assert_eq!(none.target, None);
+    }
+
+    // Slice 43: the syringe's capture, percent and recipe rules.
+
+    #[test]
+    fn a_fresh_syringe_captures_a_living_mob_at_level_one() {
+        // No component yet: upstream starts from (null, 0) and stores the mob at level 1.
+        let mut data = SyringeData {
+            mob: None,
+            level: 0,
+        };
+        assert!(syringe_capture(&mut data, Some("minecraft:cow")));
+        assert_eq!(data.mob.as_deref(), Some("minecraft:cow"));
+        assert_eq!(data.level, 1);
+    }
+
+    #[test]
+    fn repeated_captures_of_the_same_mob_fill_to_ten_and_cap() {
+        // A stored -1 counts as 0 first, so the createDefault syringe's first
+        // same-mob capture (a doctored stack) also lands on 1.
+        let mut data = SyringeData {
+            mob: Some("minecraft:cow".to_owned()),
+            ..Default::default()
+        };
+        assert!(syringe_capture(&mut data, Some("minecraft:cow")));
+        assert_eq!(data.level, 1);
+        for expected in 2..=MAX_MOB_INJECTIONS {
+            assert!(syringe_capture(&mut data, Some("minecraft:cow")));
+            assert_eq!(data.level, expected);
+        }
+        // The eleventh injection is capped: nothing changes.
+        assert!(!syringe_capture(&mut data, Some("minecraft:cow")));
+        assert_eq!(data.level, MAX_MOB_INJECTIONS);
+    }
+
+    #[test]
+    fn capturing_a_different_mob_resets_the_level_to_one() {
+        let mut data = SyringeData {
+            mob: Some("minecraft:cow".to_owned()),
+            level: 7,
+        };
+        assert!(syringe_capture(&mut data, Some("minecraft:witch")));
+        assert_eq!(data.mob.as_deref(), Some("minecraft:witch"));
+        assert_eq!(data.level, 1);
+    }
+
+    #[test]
+    fn a_non_living_target_leaves_the_syringe_untouched() {
+        let mut data = SyringeData {
+            mob: Some("minecraft:cow".to_owned()),
+            level: 3,
+        };
+        assert!(!syringe_capture(&mut data, None));
+        assert_eq!(
+            data,
+            SyringeData {
+                mob: Some("minecraft:cow".to_owned()),
+                level: 3,
+            }
+        );
+        let mut fresh = SyringeData::default();
+        assert!(!syringe_capture(&mut fresh, None));
+        assert_eq!(fresh, SyringeData::default());
+    }
+
+    #[test]
+    fn the_syringe_percent_and_fullness_follow_the_injection_count() {
+        assert_eq!(syringe_percent(0), 0);
+        assert_eq!(syringe_percent(1), 10);
+        assert_eq!(syringe_percent(9), 90);
+        assert_eq!(syringe_percent(MAX_MOB_INJECTIONS), 100);
+        assert_eq!(syringe_percent(-1), -10, "upstream's integer arithmetic");
+        let at = |level: i32| SyringeData {
+            mob: Some("minecraft:witch".to_owned()),
+            level,
+        };
+        assert!(!syringe_is_full(&at(9)));
+        assert!(syringe_is_full(&at(MAX_MOB_INJECTIONS)));
+        assert!(!syringe_is_full(&SyringeData {
+            mob: None,
+            level: MAX_MOB_INJECTIONS,
+        }));
+    }
+
+    #[test]
+    fn a_filled_syringe_matches_only_its_recipe_at_full() {
+        let full_witch = SyringeData {
+            mob: Some("minecraft:witch".to_owned()),
+            level: MAX_MOB_INJECTIONS,
+        };
+        assert!(syringe_matches_recipe(&full_witch, "minecraft:witch"));
+        assert!(
+            !syringe_matches_recipe(
+                &SyringeData {
+                    level: 9,
+                    ..full_witch.clone()
+                },
+                "minecraft:witch",
+            ),
+            "percent 90 is not a full syringe"
+        );
+        assert!(!syringe_matches_recipe(&full_witch, "minecraft:pillager"));
+        assert!(!syringe_matches_recipe(
+            &SyringeData::default(),
+            "minecraft:witch"
+        ));
     }
 
     // Slice 10: the destination analyzer's status, signal and 20-tick re-check.
