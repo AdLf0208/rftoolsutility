@@ -43,7 +43,8 @@
     "rftoolsutility:flight_module",
     "rftoolsutility:noteleport_module",
     "rftoolsutility:peaceful_module",
-    "rftoolsutility:charged_porter"
+    "rftoolsutility:charged_porter",
+    "rftoolsutility:advanced_charged_porter"
   ],
   "title": "itemGroup.rftoolsutility"
 }

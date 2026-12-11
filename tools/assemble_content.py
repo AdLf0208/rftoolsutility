@@ -453,6 +453,14 @@ CARRIED_ASSETS = [
     "assets/rftoolsutility/textures/item/chargedporteriteml0.png",
     "data/rftoolsutility/advancement/recipes/misc/charged_porter.json",
     "data/rftoolsutility/recipe/charged_porter.json",
+    # Slice 42: the advanced charged porter. Same shape as its basic sibling: the jar
+    # model keys nine frames on the charge property (dropped, recorded deviation), the
+    # base texture is carried, and the recipe's `mcjtylib:copy_components` wrapper is
+    # unwrapped to its inner shaped recipe below (the component copy is not carried —
+    # recorded deviation).
+    "assets/rftoolsutility/textures/item/advchargedporteriteml0.png",
+    "data/rftoolsutility/advancement/recipes/misc/advanced_charged_porter.json",
+    "data/rftoolsutility/recipe/advanced_charged_porter.json",
 ]
 # Slice 8: the jar's `living/*` item tags, byte for byte. A spawner recipe's empty `object` is
 # upstream's "living?" form, and these tags are the yield a living item carries
@@ -630,6 +638,7 @@ TAB = {
         f"{MOD}:noteleport_module",
         f"{MOD}:peaceful_module",
         f"{MOD}:charged_porter",
+        f"{MOD}:advanced_charged_porter",
     ],
 }
 
@@ -981,6 +990,7 @@ LANG_KEYS = [
     "item.rftoolsutility.noteleport_module",
     "item.rftoolsutility.peaceful_module",
     "item.rftoolsutility.charged_porter",
+    "item.rftoolsutility.advanced_charged_porter",
     "message.rftoolsutility.environmental_controller.header",
     "message.rftoolsutility.regeneration_module.header",
     "message.rftoolsutility.regenerationplus_module.header",
@@ -1004,6 +1014,7 @@ LANG_KEYS = [
     "message.rftoolsutility.noteleport_module.header",
     "message.rftoolsutility.peaceful_module.header",
     "message.rftoolsutility.charged_porter.header",
+    "message.rftoolsutility.advanced_charged_porter.header",
     "message.rftoolsutility.shiftmessage",
     "message.rftoolsutility.tank.header",
     "message.rftoolsutility.tank.contents",
@@ -1360,6 +1371,7 @@ def main() -> None:
         "noteleport_module",
         "peaceful_module",
         "charged_porter",
+        "advanced_charged_porter",
     ):
         dump(
             assets / "items" / f"{name}.json",
@@ -1373,6 +1385,14 @@ def main() -> None:
         {
             "parent": "minecraft:item/handheld",
             "textures": {"layer0": f"{MOD}:item/chargedporteriteml0"},
+        },
+    )
+    # Slice 42: the advanced porter's model, same shape (base frame only).
+    dump(
+        assets / "models" / "item" / "advanced_charged_porter.json",
+        {
+            "parent": "minecraft:item/handheld",
+            "textures": {"layer0": f"{MOD}:item/advchargedporteriteml0"},
         },
     )
     dump(assets / "lang" / "en_us.json", {key: lang[key] for key in LANG_KEYS})
@@ -1423,6 +1443,7 @@ def main() -> None:
         "noteleport_module",
         "peaceful_module",
         "charged_porter",
+        "advanced_charged_porter",
     ):
         dump(data_dir / "horizon" / "item" / f"{name}.json", {"template": "minecraft:stick"})
     dump(data_dir / "horizon" / "creative_tab" / f"{MOD}.json", TAB)

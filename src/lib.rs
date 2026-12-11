@@ -51,35 +51,36 @@
 use mod_api::{
     self, ActiveEffect, BlockClick, BlockDropsEvent, BlockEntityPart, BlockEntityRef,
     BlockEntityTickEvent, BlockEntityTickReply, BlockEntityTicksEvent, BlockPart, BlockSignalEvent,
-    Command, CommandArgumentValue, CommandSource, ComponentId, ComponentTypesEvent, Compound,
-    ConfigPath, CraftingGrid, CraftingRecipeCodec, CraftingRecipeKind, Direction, EffectKey,
-    EnderEntityTeleportEvent, EnderPearlTeleportEvent, EnergyHandler, Flow, FluidResource,
-    FluidStack, Hand, Hooks, Host, HostBlockStates, HostSide, HostTransaction, ITEM_FLUIDS, ITEMS,
-    Identifier, InteractionResult, InventoryTickEvent, IsSignalSourceEvent, ItemComponentHandler,
-    ItemKey, ItemPart, ItemPlace, ItemStack, LevelHost, LevelRef, LivingFallEvent, LoopContext,
-    MobCategory, MobSpawnPlacementCheckEvent, ModContainer, ModEnergyBuffer, ModFluidTanks,
-    NeighbourUpdate, OnBlockPlacedByEvent, PlayerRef, PlayerToggleFlightEvent, RecipeInput,
-    RegisterCommandsEvent, Registrar, RegistrationContext, RunModCommandEvent, ServerHost,
-    ServerTickEvent, SpawnCheck, SpawnReason, Tag, Text, Transaction, UseItemEvent,
-    UseItemOnBlockEvent, UseOnEvent, UsePhase, fluid_util,
+    ClientHost, Command, CommandArgumentValue, CommandSource, ComponentId, ComponentTypesEvent,
+    Compound, ConfigPath, CraftingGrid, CraftingRecipeCodec, CraftingRecipeKind, Direction,
+    EffectKey, EnderEntityTeleportEvent, EnderPearlTeleportEvent, EnergyHandler, Flow,
+    FluidResource, FluidStack, Hand, Hooks, Host, HostBlockStates, HostSide, HostTransaction,
+    ITEM_FLUIDS, ITEMS, Identifier, InteractionResult, InventoryTickEvent, IsSignalSourceEvent,
+    ItemComponentHandler, ItemKey, ItemPart, ItemPlace, ItemStack, LevelHost, LevelRef,
+    LivingFallEvent, LoopContext, MobCategory, MobSpawnPlacementCheckEvent, ModContainer,
+    ModEnergyBuffer, ModFluidTanks, MouseScrollingEvent, NeighbourUpdate, OnBlockPlacedByEvent,
+    PlayerRef, PlayerToggleFlightEvent, RecipeInput, RegisterCommandsEvent, Registrar,
+    RegistrationContext, RunModCommandEvent, ServerHost, ServerTickEvent, SpawnCheck, SpawnReason,
+    Tag, Text, Transaction, UseItemEvent, UseItemOnBlockEvent, UseOnEvent, UsePhase, fluid_util,
 };
 use std::sync::{Mutex, OnceLock};
 
 pub mod runtime;
 
 use runtime::{
-    AVERAGE_YIELD, AnalogData, BEAMER_CAPACITY, BEAMER_RECEIVE, BOOST_RF, BUCKET, BUFFER_IN,
-    BUFFER_IN_SLOTS, BUFFER_OUT, BUFFER_OUT_SLOTS, CAPACITY, CHANNEL_UNSET, CRAFTER_CAPACITY,
-    CRAFTER_RECEIVE, CRAFTER_SLOTS, CheckStack, Click, CounterData, CounterState, CraftMode,
-    CrafterTier, DamageMode, Destination, ENVIRONMENTAL_CAPACITY, ENVIRONMENTAL_EFFECT_DURATION,
+    ADVANCED_MAX_TARGETS, ADVANCED_PORTER_CAPACITY, ADVANCED_PORTER_SPEED_BONUS, AVERAGE_YIELD,
+    AnalogData, BEAMER_CAPACITY, BEAMER_RECEIVE, BOOST_RF, BUCKET, BUFFER_IN, BUFFER_IN_SLOTS,
+    BUFFER_OUT, BUFFER_OUT_SLOTS, CAPACITY, CHANNEL_UNSET, CRAFTER_CAPACITY, CRAFTER_RECEIVE,
+    CRAFTER_SLOTS, CheckStack, Click, CounterData, CounterState, CraftMode, CrafterTier,
+    DamageMode, Destination, ENVIRONMENTAL_CAPACITY, ENVIRONMENTAL_EFFECT_DURATION,
     ENVIRONMENTAL_MOB_MULTIPLIER, ENVIRONMENTAL_RECEIVE, FEATHERFALLING_BUFF_TICKS,
     FEATHERFALLINGPLUS_BUFF_TICKS, FLIGHT_BUFF_TICKS, GHOST_INPUT, GHOST_RESULT, HIGH_YIELD,
     InvCheckerData, LOW_YIELD, LogicInputs, LogicTable, MATTER_STORAGE, MAX_BEAM_DISTANCE,
     MatterSource, MobRecipe, NOTELEPORT_AREA_GRACE_TICKS, NoTeleportArea,
-    PEACEFUL_AREA_GRACE_TICKS, PORTER_CAPACITY, PorterData, PorterTick, RECEIVER_CAPACITY,
-    RECEIVER_RECEIVE, RF_PER_TICK, RedstoneChannels, SENSOR_OFF, SENSOR_ON, SPAWNER_CAPACITY,
-    SPAWNER_RECEIVE, SensorKind, SequencerData, SequencerMode, SequencerState, Speed,
-    TRANSMITTER_CAPACITY, TRANSMITTER_RECEIVE, Tank, TimerData, TimerState, add_matter,
+    PEACEFUL_AREA_GRACE_TICKS, PORTER_CAPACITY, PorterAdd, PorterData, PorterTick,
+    RECEIVER_CAPACITY, RECEIVER_RECEIVE, RF_PER_TICK, RedstoneChannels, SENSOR_OFF, SENSOR_ON,
+    SPAWNER_CAPACITY, SPAWNER_RECEIVE, SensorKind, SequencerData, SequencerMode, SequencerState,
+    Speed, TRANSMITTER_CAPACITY, TRANSMITTER_RECEIVE, Tank, TimerData, TimerState, add_matter,
     analog_branch, analog_neighbours, analog_output, analyzer_due, analyzer_status, beam_due,
     beam_reach, beam_send, bucket_click, carried, check_output, clamped, counter_signal,
     counter_tick as run_counter_tick, environmental_affected, environmental_default_maxy,
@@ -89,11 +90,11 @@ use runtime::{
     flight_granted_may_fly, flight_restored_may_fly, format_channels, in_beam,
     invchecker_countdown, invchecker_due, invchecker_signal, logic_cell, logic_neighbours,
     logic_output, noteleport_vetoed, parse_channels, peaceful_spawn_refused, placements, plan,
-    porter_receive, porter_start, porter_tick, receiver_output, receiver_ready, recipe_for,
-    result_range, rising_edge, sensor_due, sensor_front, sensor_sees, sensor_signal,
-    sequencer_tick as run_sequencer_tick, spawn_at, spawn_cycle, spend, start_cost, start_time,
-    steps, timer_signal, timer_tick as run_timer_tick, transmitter_update, wire_forward,
-    wire_loop_allows, wire_output, wire_source,
+    porter_add_target, porter_cycle, porter_receive_tiered, porter_start_bonus, porter_tick,
+    receiver_output, receiver_ready, recipe_for, result_range, rising_edge, sensor_due,
+    sensor_front, sensor_sees, sensor_signal, sequencer_tick as run_sequencer_tick, spawn_at,
+    spawn_cycle, spend, start_cost, start_time, steps, timer_signal, timer_tick as run_timer_tick,
+    transmitter_update, wire_forward, wire_loop_allows, wire_output, wire_source,
 };
 
 /// The tank block and its item (`TankModule.TANK`).
@@ -238,6 +239,9 @@ static RECEIVER_ITEM: OnceLock<ItemKey> = OnceLock::new();
 
 /// `TeleporterModule.CHARGED_PORTER`: the energy item that carries a dialed receiver.
 const PORTER: &str = "rftoolsutility:charged_porter";
+/// `TeleporterModule.ADVANCED_CHARGED_PORTER` (slice 42): the same item at
+/// [`ADVANCED_PORTER_CAPACITY`] with the eight-slot target list and the faster countdown.
+const ADVANCED_PORTER: &str = "rftoolsutility:advanced_charged_porter";
 /// `TeleporterModule.ITEM_CHARGEDPORTER_DATA`: the component the porter's state rides in
 /// (upstream's persistent `ChargedPorterData` codec writes `{energy, current, targets,
 /// tpTimer}`; this port writes `{energy, dim, pos, timer}` — the direct destination, as the
@@ -246,9 +250,14 @@ const PORTER_COMPONENT: &str = "rftoolsutility:chargedporter_data";
 const KEY_PORTER_DIM: &str = "dim";
 const KEY_PORTER_POS: &str = "pos";
 const KEY_PORTER_TIMER: &str = "timer";
+/// The advanced porter's stored-target list in the same component: eight slot compounds
+/// (`{dim,pos}` filled, `{}` a hole — upstream's `-1` padding).
+const KEY_PORTER_TARGETS: &str = "targets";
 
 /// The porter's item, resolved once in `register`.
 static PORTER_ITEM: OnceLock<ItemKey> = OnceLock::new();
+/// The advanced porter's item, resolved once in `register`.
+static ADVANCED_PORTER_ITEM: OnceLock<ItemKey> = OnceLock::new();
 
 /// A porter stack a use still owes its hand: a player-inventory write made inside the click's
 /// own transaction is undone when that transaction ends (measured at this pin, slice 2), so the
@@ -4141,69 +4150,123 @@ impl BlockEntityPart for ReceiverPart {
 // The charged porter (slice 41): the item's component, its use and its countdown
 // ---------------------------------------------------------------------------
 
-/// The porter's saved state out of its `chargedporter_data` compound: the energy (clamped to
-/// the buffer), the dialed destination when both halves are present, and the countdown timer.
-fn porter_of(data: &Compound) -> PorterData {
-    let target = match (
+/// One stored destination out of a porter compound's `dim`/`pos` pair, when both halves
+/// are present.
+fn porter_dest_of(data: &Compound) -> Option<Destination> {
+    match (
         read_text(data, KEY_PORTER_DIM),
         read_pos(data, KEY_PORTER_POS),
     ) {
         (Some(dimension), Some(pos)) => Some(Destination { dimension, pos }),
         _ => None,
-    };
+    }
+}
+
+/// The porter's saved state out of its `chargedporter_data` compound: the energy (clamped to
+/// this tier's buffer, `capacity`), the dialed destination when both halves are present, the
+/// stored-target list (absent in slice-41 bodies, which decode as all holes), and the
+/// countdown timer.
+fn porter_of(data: &Compound, capacity: i32) -> PorterData {
+    let mut targets = vec![None; ADVANCED_MAX_TARGETS];
+    if let Some(Tag::List(entries)) = tag(data, KEY_PORTER_TARGETS) {
+        for (slot, entry) in targets.iter_mut().zip(entries.iter()) {
+            if let Tag::Compound(entry) = entry {
+                *slot = porter_dest_of(entry);
+            }
+        }
+    }
     PorterData {
-        energy: read_int(data, KEY_ENERGY).clamp(0, PORTER_CAPACITY),
-        target,
+        energy: read_int(data, KEY_ENERGY).clamp(0, capacity),
+        target: porter_dest_of(data),
+        targets,
         timer: read_int_or(data, KEY_PORTER_TIMER, -1),
     }
 }
 
 /// The porter state a stack carries, or the fresh default (`ChargedPorterData.createDefault`)
 /// when the stack has no `chargedporter_data` component.
-fn porter_data_of(stack: &ItemStack) -> PorterData {
+fn porter_data_of(stack: &ItemStack, capacity: i32) -> PorterData {
     let Some(patch) = stack.components().map(|components| components.as_nbt()) else {
         return PorterData::default();
     };
     match tag(patch, PORTER_COMPONENT) {
-        Some(Tag::Compound(data)) => porter_of(data),
+        Some(Tag::Compound(data)) => porter_of(data, capacity),
         _ => PorterData::default(),
     }
 }
 
-/// The `chargedporter_data` compound `data` writes (the energy clamped to the buffer, the
-/// destination when one is dialed, the countdown).
-fn porter_body(data: &PorterData) -> Compound {
+/// Write one destination as a `{dim,pos}` compound (a target-list slot).
+fn porter_dest_body(destination: &Destination) -> Compound {
     let mut body = Compound::new();
-    write_int(&mut body, KEY_ENERGY, data.energy.clamp(0, PORTER_CAPACITY));
+    write_text(&mut body, KEY_PORTER_DIM, &destination.dimension);
+    write_pos(&mut body, KEY_PORTER_POS, destination.pos);
+    body
+}
+
+/// The `chargedporter_data` compound `data` writes (the energy clamped to this tier's
+/// buffer, the destination when one is dialed, the eight target slots, the countdown).
+fn porter_body(data: &PorterData, capacity: i32) -> Compound {
+    let mut body = Compound::new();
+    write_int(&mut body, KEY_ENERGY, data.energy.clamp(0, capacity));
     if let Some(target) = &data.target {
         write_text(&mut body, KEY_PORTER_DIM, &target.dimension);
         write_pos(&mut body, KEY_PORTER_POS, target.pos);
     }
+    let slots: Vec<Tag> = (0..ADVANCED_MAX_TARGETS)
+        .map(
+            |index| match data.targets.get(index).and_then(|slot| slot.as_ref()) {
+                Some(destination) => Tag::Compound(porter_dest_body(destination)),
+                None => Tag::Compound(Compound::new()),
+            },
+        )
+        .collect();
+    put(&mut body, KEY_PORTER_TARGETS, Tag::List(slots));
     write_int(&mut body, KEY_PORTER_TIMER, data.timer);
     body
 }
 
 /// Write `data` onto `stack` as the `chargedporter_data` component patch.
-fn write_porter(stack: &mut ItemStack, data: &PorterData) {
+fn write_porter(stack: &mut ItemStack, data: &PorterData, capacity: i32) {
     let mut patch = Compound::new();
     put(
         &mut patch,
         PORTER_COMPONENT,
-        Tag::Compound(porter_body(data)),
+        Tag::Compound(porter_body(data, capacity)),
     );
     let _ = stack.apply_components(&patch);
 }
 
-/// The porter's harness readout: the energy, the dialed target and the countdown, as one line.
-fn porter_readout(data: &PorterData, nonce: Option<&str>) -> String {
-    let target = match &data.target {
+/// Render one destination the readout spells it (`dim@[x, y, z]` or `none`).
+fn porter_dest_text(destination: Option<&Destination>) -> String {
+    match destination {
         Some(destination) => format!("{}@{:?}", destination.dimension, destination.pos),
         None => "none".to_owned(),
+    }
+}
+
+/// The porter's harness readout: the energy over this tier's buffer, the selected target,
+/// the countdown, the stored-target list and the selected slot, as one line.
+fn porter_readout(data: &PorterData, capacity: i32, nonce: Option<&str>) -> String {
+    let slots: Vec<String> = (0..ADVANCED_MAX_TARGETS)
+        .map(|index| porter_dest_text(data.targets.get(index).and_then(|slot| slot.as_ref())))
+        .collect();
+    let selected = match &data.target {
+        Some(target) => data
+            .targets
+            .iter()
+            .position(|slot| slot.as_ref() == Some(target))
+            .map_or_else(|| "-".to_owned(), |index| index.to_string()),
+        None => "-".to_owned(),
     };
     let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
     format!(
-        "/rftoolsutility: porter energy={}/{} target={} timer={}{suffix}",
-        data.energy, PORTER_CAPACITY, target, data.timer
+        "/rftoolsutility: porter energy={}/{} target={} timer={} targets=[{}] sel={}{suffix}",
+        data.energy,
+        capacity,
+        porter_dest_text(data.target.as_ref()),
+        data.timer,
+        slots.join(","),
+        selected
     )
 }
 
@@ -4251,8 +4314,10 @@ fn porter_start_teleport(
     player: PlayerRef,
     hand: Hand,
     stack: &ItemStack,
+    capacity: i32,
+    speed_bonus: i32,
 ) -> bool {
-    let mut data = porter_data_of(stack);
+    let mut data = porter_data_of(stack, capacity);
     let Some(target) = data.target.clone() else {
         return false;
     };
@@ -4266,13 +4331,63 @@ fn porter_start_teleport(
     let same_dim = player
         .dimension(&*host)
         .is_some_and(|found| found.to_string() == target.dimension);
-    if porter_start(&mut data, from, same_dim).is_none() {
+    if porter_start_bonus(&mut data, from, same_dim, speed_bonus).is_none() {
         return false;
     }
     let mut next = stack.clone();
-    write_porter(&mut next, &data);
+    write_porter(&mut next, &data, capacity);
     queue_porter_stack(host, player, hand, stack.clone(), next);
     true
+}
+
+/// Whether `player`'s level has a matter receiver at `pos` (the sneak-click dial test).
+fn clicked_is_receiver(host: &dyn ServerHost, player: PlayerRef, pos: [i32; 3]) -> bool {
+    player
+        .level(host)
+        .and_then(|level| level.block(host, pos))
+        .is_some_and(|block| block.id(host).as_str() == RECEIVER)
+}
+
+/// One `inventoryTick` countdown step for either porter tier (`porter_tick` timer write
+/// into the held slot, the deferred teleport queued when it fires).
+fn porter_inventory_tick(
+    host: &mut dyn ServerHost,
+    event: &mut InventoryTickEvent<'_>,
+    capacity: i32,
+) {
+    let mut data = porter_data_of(event.stack, capacity);
+    if data.timer < 0 {
+        return;
+    }
+    let Some(player) = host.players().acting_player() else {
+        return;
+    };
+    let outcome = porter_tick(&mut data);
+    if outcome == PorterTick::Idle {
+        return;
+    }
+    let place = ItemPlace::PlayerSlot {
+        player: player.uuid(),
+        slot: event.slot,
+    };
+    let wrote = host
+        .transaction(|host, tx: &Transaction| {
+            Ok::<bool, ()>(place.edit(host, tx, |stack| {
+                write_porter(stack, &data, capacity);
+            }))
+        })
+        .unwrap_or(false);
+    if !wrote {
+        return;
+    }
+    if outcome == PorterTick::Ready
+        && let Some(target) = data.target.clone()
+    {
+        PENDING_PORTER_TELEPORT
+            .lock()
+            .expect("the porter teleport queue is never poisoned")
+            .push((player.uuid(), target.dimension, target.pos));
+    }
 }
 
 /// The charged porter's ItemPart (`ChargedPorterItem`): `use` starts the teleport (sneaking
@@ -4296,7 +4411,8 @@ impl ItemPart for PorterPart {
         {
             return None;
         }
-        let started = porter_start_teleport(host, player, event.hand, event.stack);
+        let started =
+            porter_start_teleport(host, player, event.hand, event.stack, PORTER_CAPACITY, 1);
         Some(if started {
             InteractionResult::Success
         } else {
@@ -4316,13 +4432,9 @@ impl ItemPart for PorterPart {
         {
             // `setTarget`: a receiver under the click stores its coordinate, anything else
             // clears the target; the energy and a running countdown ride along untouched.
-            let mut data = porter_data_of(event.stack);
-            let clicked_is_receiver = player
-                .level(&*host)
-                .and_then(|level| level.block(&*host, event.pos))
-                .is_some_and(|block| block.id(&*host).as_str() == RECEIVER);
+            let mut data = porter_data_of(event.stack, PORTER_CAPACITY);
             data.target = match (
-                clicked_is_receiver,
+                clicked_is_receiver(&*host, player, event.pos),
                 player.dimension(&*host).map(|dim| dim.to_string()),
             ) {
                 (true, Some(dimension)) => Some(Destination {
@@ -4332,48 +4444,104 @@ impl ItemPart for PorterPart {
                 _ => None,
             };
             let mut next = event.stack.clone();
-            write_porter(&mut next, &data);
+            write_porter(&mut next, &data, PORTER_CAPACITY);
             queue_porter_stack(host, player, event.hand, event.stack.clone(), next);
-        } else if !porter_start_teleport(host, player, event.hand, event.stack) {
+        } else {
+            let _ =
+                porter_start_teleport(host, player, event.hand, event.stack, PORTER_CAPACITY, 1);
             // Upstream's `useOn` answers SUCCESS even when the start was refused.
         }
         Some(InteractionResult::Success)
     }
 
     fn inventory_tick(&self, host: &mut dyn ServerHost, event: &mut InventoryTickEvent<'_>) {
-        let mut data = porter_data_of(event.stack);
-        if data.timer < 0 {
-            return;
-        }
-        let Some(player) = host.players().acting_player() else {
-            return;
+        porter_inventory_tick(host, event, PORTER_CAPACITY);
+    }
+}
+
+/// The advanced charged porter's ItemPart (`AdvancedChargedPorterItem`, slice 42): the
+/// basic porter's surface at the million buffer and speed bonus 4, storing dialed
+/// receivers into the eight-slot list instead of replacing the selection. Sneaking
+/// `use` is inert — upstream opens `GuiAdvancedPorter` there (`selectReceiver`), a
+/// screen this slice does not port (recorded gap); selection cycling rides the wheel
+/// hook and `/rftoolsutility porter-cycle` instead, never a block click (measured:
+/// a sneak-use cycle branch also fired on sneak block-clicks and moved the selection
+/// the store had just left, slice42-e2e-red2-sel.log). A sneaking `useOn` on anything
+/// but a receiver likewise leaves the data untouched (upstream's thin-air branch returns
+/// it unchanged after opening the GUI).
+struct AdvancedPorterPart;
+
+#[mod_api::horizon_part]
+impl ItemPart for AdvancedPorterPart {
+    fn use_item(&self, host: HostSide, event: &mut UseItemEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else {
+            return None;
         };
-        let outcome = porter_tick(&mut data);
-        if outcome == PorterTick::Idle {
-            return;
-        }
-        let place = ItemPlace::PlayerSlot {
-            player: player.uuid(),
-            slot: event.slot,
-        };
-        let wrote = host
-            .transaction(|host, tx: &Transaction| {
-                Ok::<bool, ()>(place.edit(host, tx, |stack| {
-                    write_porter(stack, &data);
-                }))
-            })
-            .unwrap_or(false);
-        if !wrote {
-            return;
-        }
-        if outcome == PorterTick::Ready
-            && let Some(target) = data.target.clone()
+        let player = host.player(event.player)?;
+        if player
+            .entity()
+            .is_shift_key_down(&*host)
+            .unwrap_or_default()
         {
-            PENDING_PORTER_TELEPORT
-                .lock()
-                .expect("the porter teleport queue is never poisoned")
-                .push((player.uuid(), target.dimension, target.pos));
+            return None;
         }
+        let started = porter_start_teleport(
+            host,
+            player,
+            event.hand,
+            event.stack,
+            ADVANCED_PORTER_CAPACITY,
+            ADVANCED_PORTER_SPEED_BONUS,
+        );
+        Some(if started {
+            InteractionResult::Success
+        } else {
+            InteractionResult::Pass
+        })
+    }
+
+    fn use_on(&self, host: HostSide, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else {
+            return None;
+        };
+        let player = host.player(event.player)?;
+        if player
+            .entity()
+            .is_shift_key_down(&*host)
+            .unwrap_or_default()
+        {
+            // `setTarget` → `selectOnReceiver`: a receiver under the click joins the
+            // stored list (deduped, first hole, selected when nothing was); anything
+            // else leaves the data as it is.
+            if clicked_is_receiver(&*host, player, event.pos)
+                && let Some(dimension) = player.dimension(&*host).map(|dim| dim.to_string())
+            {
+                let destination = Destination {
+                    dimension,
+                    pos: event.pos,
+                };
+                let mut data = porter_data_of(event.stack, ADVANCED_PORTER_CAPACITY);
+                if porter_add_target(&mut data, &destination) != PorterAdd::Full {
+                    let mut next = event.stack.clone();
+                    write_porter(&mut next, &data, ADVANCED_PORTER_CAPACITY);
+                    queue_porter_stack(host, player, event.hand, event.stack.clone(), next);
+                }
+            }
+        } else {
+            let _ = porter_start_teleport(
+                host,
+                player,
+                event.hand,
+                event.stack,
+                ADVANCED_PORTER_CAPACITY,
+                ADVANCED_PORTER_SPEED_BONUS,
+            );
+        }
+        Some(InteractionResult::Success)
+    }
+
+    fn inventory_tick(&self, host: &mut dyn ServerHost, event: &mut InventoryTickEvent<'_>) {
+        porter_inventory_tick(host, event, ADVANCED_PORTER_CAPACITY);
     }
 }
 
@@ -4383,29 +4551,34 @@ impl ItemPart for PorterPart {
 /// teleport never disagree about the charge.
 struct PorterEnergy {
     data: ItemComponentHandler,
+    capacity: i32,
 }
 
 impl PorterEnergy {
-    fn new(place: ItemPlace) -> Self {
+    fn new(place: ItemPlace, capacity: i32) -> Self {
         Self {
             data: ItemComponentHandler::new(
                 place,
                 ComponentId::new(PORTER_COMPONENT)
                     .expect("`rftoolsutility:chargedporter_data` is a namespaced component id"),
             ),
+            capacity,
         }
     }
 
     fn held(&self, host: &mut dyn ServerHost) -> PorterData {
         match self.data.read(host) {
-            Some(Tag::Compound(body)) => porter_of(&body),
+            Some(Tag::Compound(body)) => porter_of(&body, self.capacity),
             _ => PorterData::default(),
         }
     }
 
     fn rewrite(&self, host: &mut dyn ServerHost, tx: &Transaction, data: &PorterData) -> bool {
-        self.data
-            .write(host, tx, Some(Tag::Compound(porter_body(data))))
+        self.data.write(
+            host,
+            tx,
+            Some(Tag::Compound(porter_body(data, self.capacity))),
+        )
     }
 }
 
@@ -4415,13 +4588,13 @@ impl EnergyHandler for PorterEnergy {
     }
 
     fn capacity(&self, _host: &mut dyn ServerHost) -> u32 {
-        u32::try_from(PORTER_CAPACITY).unwrap_or(0)
+        u32::try_from(self.capacity).unwrap_or(0)
     }
 
     fn insert(&self, host: &mut dyn ServerHost, tx: &Transaction, amount: u32) -> u32 {
         let mut data = self.held(host);
         let offer = i32::try_from(amount).unwrap_or(i32::MAX);
-        let went = porter_receive(&mut data, offer);
+        let went = porter_receive_tiered(&mut data, offer, self.capacity);
         if went <= 0 {
             return 0;
         }
@@ -5489,7 +5662,18 @@ impl Hooks for Mod {
         let _ = PORTER_ITEM.set(porter_item);
         r.item_part(porter_item, PorterPart);
         r.item_capability(&mod_api::ITEM_ENERGY, PORTER, |_, place| {
-            Some(Box::new(PorterEnergy::new(place.clone())))
+            Some(Box::new(PorterEnergy::new(place.clone(), PORTER_CAPACITY)))
+        });
+        // Slice 42: the advanced charged porter — the same component and capability at
+        // the million buffer, with its own part (the target list and the faster timer).
+        let advanced_porter_item = r.item_key(ADVANCED_PORTER);
+        let _ = ADVANCED_PORTER_ITEM.set(advanced_porter_item);
+        r.item_part(advanced_porter_item, AdvancedPorterPart);
+        r.item_capability(&mod_api::ITEM_ENERGY, ADVANCED_PORTER, |_, place| {
+            Some(Box::new(PorterEnergy::new(
+                place.clone(),
+                ADVANCED_PORTER_CAPACITY,
+            )))
         });
         // The carried regeneration-module recipe names this serializer; registering it as a data
         // kind (not a grid recipe) is what lets the game load the jar's file at all.
@@ -5953,6 +6137,12 @@ impl Hooks for Mod {
         event
             .commands
             .push(Command::new("rftoolsutility porter [nonce:word]"));
+        // Slice 42: the advanced porter's cycle selection — a player command (the wheel
+        // sends it as the player's own chat, the buildinggadgets2 shape), moving the
+        // selected target one stored slot forward or back.
+        event
+            .commands
+            .push(Command::new("rftoolsutility porter-cycle <dir:word>"));
         // Slice 10: the passive destination analyzer's readout (upstream's checks are GUI/beam).
         event.commands.push(Command::new(
             "rftoolsutility analyzer <pos:block_pos> [nonce:word]",
@@ -6054,6 +6244,39 @@ impl Hooks for Mod {
     }
 
     /// Run the `/rftoolsutility` commands a player types.
+    /// A wheel notch in gameplay with the advanced porter in hand: send the cycle as
+    /// the player's own chat (`porter-cycle next|prev` by direction), because only the
+    /// server writes the stack's component — the buildinggadgets2 shape at this pin.
+    /// The notch is taken, so the hotbar does not scroll away from the porter.
+    fn mouse_scrolling(&self, host: &mut dyn ClientHost, event: &mut MouseScrollingEvent) -> Flow {
+        let steps = event.accumulated[1];
+        if steps == 0 {
+            return Flow::Continue;
+        }
+        let Some(player) = host.local_player() else {
+            return Flow::Continue;
+        };
+        let Some(slot) = player
+            .selected_slot(host)
+            .and_then(|slot| u32::try_from(slot).ok())
+        else {
+            return Flow::Continue;
+        };
+        let Some(stack) = player
+            .inventory_slots(host)
+            .and_then(|slots| slots.into_iter().find(|(at, _)| *at == slot))
+            .map(|(_, stack)| stack)
+        else {
+            return Flow::Continue;
+        };
+        if stack.item().id(host) != ADVANCED_PORTER {
+            return Flow::Continue;
+        }
+        let dir = if steps > 0 { "next" } else { "prev" };
+        let _ = host.send_chat(&format!("/rftoolsutility porter-cycle {dir}"));
+        Flow::Cancel
+    }
+
     fn run_mod_command(
         &self,
         host: &mut dyn ServerHost,
@@ -6082,6 +6305,7 @@ impl Hooks for Mod {
                     | "receiver"
                     | "porter"
                     | "porter-set"
+                    | "porter-cycle"
                     | "analyzer"
                     | "sensor"
                     | "sensor-set"
@@ -6139,7 +6363,9 @@ impl Hooks for Mod {
         // charger, neither of which a headless leg can drive to a parsed readout).
         if matches!(
             literals.as_slice(),
-            ["rftoolsutility", "porter"] | ["rftoolsutility", "porter-set"]
+            ["rftoolsutility", "porter"]
+                | ["rftoolsutility", "porter-set"]
+                | ["rftoolsutility", "porter-cycle"]
         ) {
             let CommandSource::Player { player, .. } = event.source else {
                 feedback(host, "No charged porter in hand.");
@@ -6153,16 +6379,67 @@ impl Hooks for Mod {
                 feedback(host, "No charged porter in hand.");
                 return Flow::Cancel;
             };
-            if held.item().id(&*host) != PORTER {
+            let held_id = held.item().id(&*host);
+            if held_id != PORTER && held_id != ADVANCED_PORTER {
                 feedback(host, "No charged porter in hand.");
                 return Flow::Cancel;
             }
+            let capacity = if held_id == ADVANCED_PORTER {
+                ADVANCED_PORTER_CAPACITY
+            } else {
+                PORTER_CAPACITY
+            };
             if literals.as_slice() == ["rftoolsutility", "porter"] {
                 let nonce = match invocation.argument("nonce") {
                     Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
                     _ => None,
                 };
-                feedback(host, &porter_readout(&porter_data_of(&held), nonce));
+                feedback(
+                    host,
+                    &porter_readout(&porter_data_of(&held, capacity), capacity, nonce),
+                );
+                return Flow::Cancel;
+            }
+            if literals.as_slice() == ["rftoolsutility", "porter-cycle"] {
+                // The cycle is the advanced porter's alone (upstream's
+                // `instanceof AdvancedChargedPorterItem` gate in PorterTools).
+                if held_id != ADVANCED_PORTER {
+                    feedback(host, "porter-cycle is for the advanced charged porter.");
+                    return Flow::Cancel;
+                }
+                let next = match invocation.argument("dir") {
+                    Some(CommandArgumentValue::String(word)) if word == "next" => true,
+                    Some(CommandArgumentValue::String(word)) if word == "prev" => false,
+                    _ => {
+                        feedback(host, "Usage: /rftoolsutility porter-cycle <next|prev>");
+                        return Flow::Cancel;
+                    }
+                };
+                let mut data = porter_data_of(&held, capacity);
+                let resolvable: Vec<bool> = data
+                    .targets
+                    .iter()
+                    .map(|slot| {
+                        slot.as_ref()
+                            .is_some_and(|target| porter_target_resolves(host, target))
+                    })
+                    .collect();
+                let _ = porter_cycle(&mut data, next, &resolvable);
+                let mut rewritten = held.clone();
+                write_porter(&mut rewritten, &data, capacity);
+                let slot = player
+                    .selected_slot(&*host)
+                    .and_then(|slot| u32::try_from(slot).ok());
+                match slot {
+                    Some(slot) => {
+                        let _ = player.set_inventory_slot(host, slot, Some(rewritten));
+                    }
+                    None => {
+                        feedback(host, "No charged porter in hand.");
+                        return Flow::Cancel;
+                    }
+                }
+                feedback(host, &porter_readout(&data, capacity, None));
                 return Flow::Cancel;
             }
             let dim = match invocation.argument("dim") {
@@ -6195,7 +6472,7 @@ impl Hooks for Mod {
                 );
                 return Flow::Cancel;
             };
-            let mut data = porter_data_of(&held);
+            let mut data = porter_data_of(&held, capacity);
             // `<dim:id>` delivers a bare `none` as the id `minecraft:none` (measured in game:
             // the reply named that dimension), so both spellings clear the dial.
             if dim == "none" || dim == "minecraft:none" {
@@ -6204,15 +6481,20 @@ impl Hooks for Mod {
                 feedback(host, &format!("unknown destination dimension {dim}."));
                 return Flow::Cancel;
             } else {
-                data.target = Some(Destination {
+                let destination = Destination {
                     dimension: dim,
                     pos: [*x, *y, *z],
-                });
+                };
+                data.target = Some(destination.clone());
+                // The dressed dial also joins the stored list (the advanced porter's
+                // sneak-click store, staged headlessly); the basic porter ignores it.
+                let _ = porter_add_target(&mut data, &destination);
+                data.target = Some(destination);
             }
-            data.energy = (*energy).clamp(0, PORTER_CAPACITY);
+            data.energy = (*energy).clamp(0, capacity);
             data.timer = -1;
             let mut next = held.clone();
-            write_porter(&mut next, &data);
+            write_porter(&mut next, &data, capacity);
             let slot = player
                 .selected_slot(&*host)
                 .and_then(|slot| u32::try_from(slot).ok());
@@ -6225,7 +6507,7 @@ impl Hooks for Mod {
                     return Flow::Cancel;
                 }
             }
-            feedback(host, &porter_readout(&data, None));
+            feedback(host, &porter_readout(&data, capacity, None));
             return Flow::Cancel;
         }
         let Some(CommandArgumentValue::BlockPos(pos)) = invocation.argument("pos") else {
@@ -8621,21 +8903,89 @@ mod tests {
                 dimension: "minecraft:the_end".to_owned(),
                 pos: [203, 101, 12],
             }),
+            targets: vec![None; 8],
             timer: -1,
         };
-        assert_eq!(porter_of(&porter_body(&dialed)), dialed);
         assert_eq!(
-            porter_of(&porter_body(&PorterData::default())),
+            porter_of(&porter_body(&dialed, PORTER_CAPACITY), PORTER_CAPACITY),
+            dialed
+        );
+        assert_eq!(
+            porter_of(
+                &porter_body(&PorterData::default(), PORTER_CAPACITY),
+                PORTER_CAPACITY
+            ),
             PorterData::default()
         );
         // A doctored amount clamps to the buffer on the way in, as a receiver would.
         let mut doctored = dialed.clone();
         doctored.energy = 999_999;
-        assert_eq!(porter_of(&porter_body(&doctored)).energy, PORTER_CAPACITY);
+        assert_eq!(
+            porter_of(&porter_body(&doctored, PORTER_CAPACITY), PORTER_CAPACITY).energy,
+            PORTER_CAPACITY
+        );
         // A target without its dimension (or the reverse) is no target at all.
         let mut half = Compound::new();
         write_pos(&mut half, KEY_PORTER_POS, [203, 101, 12]);
-        assert_eq!(porter_of(&half).target, None);
+        assert_eq!(porter_of(&half, PORTER_CAPACITY).target, None);
+    }
+
+    // -- slice 42: the advanced porter's component -------------------------------
+
+    #[test]
+    fn an_advanced_porter_round_trips_its_target_list_at_a_million() {
+        let mut data = PorterData {
+            energy: 850_000,
+            target: None,
+            targets: vec![None; ADVANCED_MAX_TARGETS],
+            timer: 12,
+        };
+        let first = Destination {
+            dimension: "minecraft:the_end".to_owned(),
+            pos: [203, 101, 12],
+        };
+        let second = Destination {
+            dimension: "minecraft:overworld".to_owned(),
+            pos: [300, 101, 12],
+        };
+        assert_eq!(
+            porter_add_target(&mut data, &first),
+            PorterAdd::Added { index: 0 }
+        );
+        assert_eq!(
+            porter_add_target(&mut data, &second),
+            PorterAdd::Added { index: 1 }
+        );
+        data.target = Some(second.clone());
+        assert_eq!(
+            porter_of(
+                &porter_body(&data, ADVANCED_PORTER_CAPACITY),
+                ADVANCED_PORTER_CAPACITY
+            ),
+            data,
+            "the list, the selection, the charge and the timer all ride the component"
+        );
+        // The advanced buffer does not clamp to the basic porter's 200,000…
+        let mut full = data.clone();
+        full.energy = 999_999;
+        assert_eq!(
+            porter_of(
+                &porter_body(&full, ADVANCED_PORTER_CAPACITY),
+                ADVANCED_PORTER_CAPACITY
+            )
+            .energy,
+            999_999
+        );
+        // …but a slice-41 body (no `targets` key) still reads, as a dialed basic porter.
+        let mut legacy = Compound::new();
+        write_int(&mut legacy, KEY_ENERGY, 192_320);
+        write_text(&mut legacy, KEY_PORTER_DIM, "minecraft:the_end");
+        write_pos(&mut legacy, KEY_PORTER_POS, [203, 101, 12]);
+        write_int(&mut legacy, KEY_PORTER_TIMER, -1);
+        let read = porter_of(&legacy, PORTER_CAPACITY);
+        assert_eq!(read.energy, 192_320);
+        assert_eq!(read.targets, vec![None; ADVANCED_MAX_TARGETS]);
+        assert_eq!(read.timer, -1);
     }
 
     #[test]
@@ -8646,15 +8996,36 @@ mod tests {
                 dimension: "minecraft:the_end".to_owned(),
                 pos: [203, 101, 12],
             }),
+            targets: vec![None; 8],
             timer: -1,
         };
         assert_eq!(
-            porter_readout(&dialed, Some("7")),
-            "/rftoolsutility: porter energy=192320/200000 target=minecraft:the_end@[203, 101, 12] timer=-1 nonce=7"
+            porter_readout(&dialed, PORTER_CAPACITY, Some("7")),
+            "/rftoolsutility: porter energy=192320/200000 target=minecraft:the_end@[203, 101, 12] timer=-1 targets=[none,none,none,none,none,none,none,none] sel=- nonce=7"
         );
         assert_eq!(
-            porter_readout(&PorterData::default(), None),
-            "/rftoolsutility: porter energy=0/200000 target=none timer=-1"
+            porter_readout(&PorterData::default(), PORTER_CAPACITY, None),
+            "/rftoolsutility: porter energy=0/200000 target=none timer=-1 targets=[none,none,none,none,none,none,none,none] sel=-"
+        );
+        // Slice 42: the advanced readout names the million buffer, the stored list and
+        // the selected slot.
+        let mut advanced = PorterData {
+            energy: ADVANCED_PORTER_CAPACITY,
+            target: None,
+            targets: vec![None; ADVANCED_MAX_TARGETS],
+            timer: -1,
+        };
+        let dest = Destination {
+            dimension: "minecraft:overworld".to_owned(),
+            pos: [300, 101, 12],
+        };
+        assert_eq!(
+            porter_add_target(&mut advanced, &dest),
+            PorterAdd::Added { index: 0 }
+        );
+        assert_eq!(
+            porter_readout(&advanced, ADVANCED_PORTER_CAPACITY, Some("3")),
+            "/rftoolsutility: porter energy=1000000/1000000 target=minecraft:overworld@[300, 101, 12] timer=-1 targets=[minecraft:overworld@[300, 101, 12],none,none,none,none,none,none,none] sel=0 nonce=3"
         );
     }
 

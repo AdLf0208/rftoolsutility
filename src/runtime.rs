@@ -901,14 +901,26 @@ pub fn charge_tick(energy: i32) -> Option<i32> {
 pub const PORTER_CAPACITY: i32 = 200_000;
 /// `TeleportConfiguration.CHARGEDPORTER_RECEIVEPERTICK`: the most one receive call may add.
 pub const PORTER_RECEIVE: i32 = 2_000;
+/// `TeleportConfiguration.ADVANCED_CHARGEDPORTER_MAXENERGY`
+/// (`advancedChargedPorterMaxRF`, default 1,000,000): the advanced porter's buffer.
+pub const ADVANCED_PORTER_CAPACITY: i32 = 1_000_000;
+/// `TeleportConfiguration.advancedSpeedBonus` (default 4): the advanced porter's
+/// `getSpeedBonus`, the divisor of its `calculateTime` countdown.
+pub const ADVANCED_PORTER_SPEED_BONUS: i32 = 4;
+/// `AdvancedChargedPorterItem.MAXTARGETS`: slots in the advanced porter's target list.
+pub const ADVANCED_MAX_TARGETS: usize = 8;
 
 /// What a charged porter carries on its stack (`ChargedPorterData`): the stored energy, the
 /// dialed target and the countdown to the teleport. The fresh porter is `(0, none, -1)`
-/// (`ChargedPorterData.createDefault`).
+/// (`ChargedPorterData.createDefault`). Slice 42 adds the advanced variant's stored-target
+/// list (`targets`, upstream's `List<Integer>targets`): eight slots, `None` where upstream
+/// pads `-1`; the basic porter leaves them holes and only ever reads `target` (the selected
+/// destination, upstream's `currentTarget`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PorterData {
     pub energy: i32,
     pub target: Option<Destination>,
+    pub targets: Vec<Option<Destination>>,
     pub timer: i32,
 }
 
@@ -917,6 +929,7 @@ impl Default for PorterData {
         PorterData {
             energy: 0,
             target: None,
+            targets: vec![None; ADVANCED_MAX_TARGETS],
             timer: -1,
         }
     }
@@ -948,18 +961,7 @@ pub fn porter_cost(from: [i32; 3], to: [i32; 3], same_dim: bool) -> i32 {
 /// Otherwise the cost is spent at once (`extractEnergyNoMax`) and `Some(ticks)` answers with
 /// the countdown `calculateTime / 1` (the basic porter's speed bonus is 1).
 pub fn porter_start(data: &mut PorterData, from: [i32; 3], same_dim: bool) -> Option<i32> {
-    let target = data.target.as_ref()?;
-    if data.timer >= 0 {
-        return None;
-    }
-    let cost = porter_cost(from, target.pos, same_dim);
-    if cost > data.energy {
-        return None;
-    }
-    data.energy -= cost.min(data.energy);
-    let ticks = start_time(from, target.pos, same_dim);
-    data.timer = ticks;
-    Some(ticks)
+    porter_start_bonus(data, from, same_dim, 1)
 }
 
 /// One `inventoryTick` countdown step: above -1 the timer drops by one; reaching zero resets
@@ -980,11 +982,114 @@ pub fn porter_tick(data: &mut PorterData) -> PorterTick {
 /// Fill the porter (`ChargedPorterItem.receiveEnergyL`): at most [`PORTER_RECEIVE`] and at most
 /// the room left, clamped to the buffer; answers what actually went in.
 pub fn porter_receive(data: &mut PorterData, amount: i32) -> i32 {
+    porter_receive_tiered(data, amount, PORTER_CAPACITY)
+}
+
+/// Fill a porter against an explicit buffer ([`ADVANCED_PORTER_CAPACITY`] for the advanced
+/// variant): the per-call [`PORTER_RECEIVE`] is shared (`ChargedPorterItem`'s constructor
+/// reads the one `CHARGEDPORTER_RECEIVEPERTICK` for both tiers).
+#[must_use]
+pub fn porter_receive_tiered(data: &mut PorterData, amount: i32, capacity: i32) -> i32 {
     let went = amount
         .clamp(0, PORTER_RECEIVE)
-        .min(PORTER_CAPACITY.saturating_sub(data.energy).max(0));
+        .min(capacity.saturating_sub(data.energy).max(0));
     data.energy += went;
     went
+}
+
+/// Start a teleport at an explicit speed bonus (`ChargedPorterItem.startTeleport` with
+/// `getSpeedBonus`): the countdown is `calculateTime / speed_bonus`, integer division.
+/// A bonus below 1 counts as 1 (upstream's config range starts at 0, where the Java
+/// division would throw; the port refuses the crash).
+#[must_use]
+pub fn porter_start_bonus(
+    data: &mut PorterData,
+    from: [i32; 3],
+    same_dim: bool,
+    speed_bonus: i32,
+) -> Option<i32> {
+    let target = data.target.as_ref()?;
+    if data.timer >= 0 {
+        return None;
+    }
+    let cost = porter_cost(from, target.pos, same_dim);
+    if cost > data.energy {
+        return None;
+    }
+    data.energy -= cost.min(data.energy);
+    let ticks = start_time(from, target.pos, same_dim) / speed_bonus.max(1);
+    data.timer = ticks;
+    Some(ticks)
+}
+
+/// The outcome of storing a destination on the advanced porter
+/// (`AdvancedChargedPorterItem.selectOnReceiver`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PorterAdd {
+    /// Stored in the first free slot; answers its index.
+    Added { index: usize },
+    /// The destination was already stored; nothing changed.
+    AlreadyPresent,
+    /// All eight slots are filled; nothing changed.
+    Full,
+}
+
+/// Store a dialed destination in the advanced porter's target list: a duplicate changes
+/// nothing, the first hole takes it, and a porter with no selected target selects it.
+pub fn porter_add_target(data: &mut PorterData, destination: &Destination) -> PorterAdd {
+    if data
+        .targets
+        .iter()
+        .any(|slot| slot.as_ref() == Some(destination))
+    {
+        return PorterAdd::AlreadyPresent;
+    }
+    // Slots may have been decoded short; the list is eight wide by construction.
+    data.targets.resize(ADVANCED_MAX_TARGETS, None);
+    match data.targets.iter().position(|slot| slot.is_none()) {
+        Some(index) => {
+            data.targets[index] = Some(destination.clone());
+            if data.target.is_none() {
+                data.target = Some(destination.clone());
+            }
+            PorterAdd::Added { index }
+        }
+        None => PorterAdd::Full,
+    }
+}
+
+/// Cycle the selected target among the stored list (`PorterTools.cycleDestination`):
+/// scan the eight slots twice (forward `i % 8`, backward `(16 - i) % 8`), arming when a
+/// slot equals the current target and selecting the next slot that is filled and
+/// resolvable. Answers whether the selection was (re)written; with no current target
+/// nothing is ever armed, so the selection stays empty.
+#[must_use]
+pub fn porter_cycle(data: &mut PorterData, next: bool, resolvable: &[bool]) -> bool {
+    data.targets.resize(ADVANCED_MAX_TARGETS, None);
+    // `donext`: 0 = still looking for the current target, 1 = armed by it,
+    // 2 = the next resolvable slot after it has been selected.
+    let mut donext = 0;
+    for i in 0..ADVANCED_MAX_TARGETS * 2 {
+        let index = if next {
+            i % ADVANCED_MAX_TARGETS
+        } else {
+            (ADVANCED_MAX_TARGETS * 2 - i) % ADVANCED_MAX_TARGETS
+        };
+        let Some(slot) = data.targets[index].clone() else {
+            continue;
+        };
+        if !resolvable.get(index).copied().unwrap_or(false) {
+            continue;
+        }
+        if donext == 1 {
+            data.target = Some(slot);
+            return true;
+        }
+        if data.target.as_ref() == Some(&slot) {
+            donext = 1;
+        }
+    }
+    false
 }
 
 // Slice 10: the destination analyzer. Upstream's analyzer block is passive — it has no block
@@ -3500,7 +3605,15 @@ mod tests {
                 dimension: "minecraft:the_end".to_owned(),
                 pos,
             }),
+            targets: vec![None; ADVANCED_MAX_TARGETS],
             timer: -1,
+        }
+    }
+
+    fn dest(pos: [i32; 3]) -> Destination {
+        Destination {
+            dimension: "minecraft:the_end".to_owned(),
+            pos,
         }
     }
 
@@ -3577,6 +3690,192 @@ mod tests {
         );
         assert_eq!(PORTER_CAPACITY, 200_000, "chargedPorterMaxRF");
         assert_eq!(PORTER_RECEIVE, 2_000, "chargedPorterRFPerTick");
+    }
+
+    // ---- slice 42: the advanced charged porter ----
+
+    #[test]
+    fn the_advanced_porter_receive_is_capped_at_a_million_by_room_and_per_call() {
+        let mut data = PorterData::default();
+        assert_eq!(
+            porter_receive_tiered(&mut data, 5_000, ADVANCED_PORTER_CAPACITY),
+            PORTER_RECEIVE,
+            "one receive call still moves at most chargedPorterRFPerTick"
+        );
+        data.energy = ADVANCED_PORTER_CAPACITY - 500;
+        assert_eq!(
+            porter_receive_tiered(&mut data, 5_000, ADVANCED_PORTER_CAPACITY),
+            500
+        );
+        assert_eq!(data.energy, ADVANCED_PORTER_CAPACITY);
+        assert_eq!(
+            porter_receive_tiered(&mut data, -1, ADVANCED_PORTER_CAPACITY),
+            0,
+            "a negative offer moves nothing"
+        );
+        assert_eq!(
+            ADVANCED_PORTER_CAPACITY, 1_000_000,
+            "advancedChargedPorterMaxRF"
+        );
+        assert_eq!(ADVANCED_PORTER_SPEED_BONUS, 4, "advancedSpeedBonus");
+        assert_eq!(
+            ADVANCED_MAX_TARGETS, 8,
+            "AdvancedChargedPorterItem.MAXTARGETS"
+        );
+    }
+
+    #[test]
+    fn the_advanced_porter_spends_half_again_and_divides_the_countdown_by_four() {
+        // Cross-dimension: 100,000 * 1.5 = 150,000 FE spent at once, 50 / 4 = 12 ticks.
+        let mut cross = porter_to([203, 101, 12]);
+        cross.energy = ADVANCED_PORTER_CAPACITY;
+        assert_eq!(
+            porter_start_bonus(
+                &mut cross,
+                [200, 101, 0],
+                false,
+                ADVANCED_PORTER_SPEED_BONUS
+            ),
+            Some(12)
+        );
+        assert_eq!(cross.energy, 850_000);
+        assert_eq!(cross.timer, 12);
+        // Local dist-12: (5,000 + 120) * 1.5 = 7,680 FE over 5 / 4 = 1 tick.
+        let mut local = porter_to([203, 101, 12]);
+        local.energy = ADVANCED_PORTER_CAPACITY;
+        assert_eq!(
+            porter_start_bonus(&mut local, [200, 101, 0], true, ADVANCED_PORTER_SPEED_BONUS),
+            Some(1)
+        );
+        assert_eq!(local.energy, ADVANCED_PORTER_CAPACITY - 7_680);
+        assert_eq!(local.timer, 1);
+    }
+
+    #[test]
+    fn an_advanced_porter_with_targets_but_no_selection_is_inert() {
+        // The list is filled but `currentTarget` is -1: startTeleport refuses before
+        // any cost is computed (ChargedPorterItem.java:225), speed bonus or not.
+        let mut data = PorterData {
+            energy: ADVANCED_PORTER_CAPACITY,
+            ..Default::default()
+        };
+        data.targets[0] = Some(dest([203, 101, 12]));
+        assert_eq!(
+            porter_start_bonus(&mut data, [200, 101, 0], true, ADVANCED_PORTER_SPEED_BONUS),
+            None
+        );
+        assert_eq!(data.energy, ADVANCED_PORTER_CAPACITY, "nothing is spent");
+        assert_eq!(data.timer, -1);
+        // And an uncharged selected porter stays inert at any speed.
+        let mut poor = porter_to([203, 101, 12]);
+        poor.energy = 7_679;
+        assert_eq!(
+            porter_start_bonus(&mut poor, [200, 101, 0], true, ADVANCED_PORTER_SPEED_BONUS),
+            None
+        );
+        assert_eq!(poor.energy, 7_679);
+    }
+
+    #[test]
+    fn the_advanced_porter_adds_dedupes_and_refuses_the_ninth_target() {
+        let mut data = PorterData::default();
+        let a = dest([203, 101, 12]);
+        let b = dest([206, 101, 12]);
+        assert_eq!(
+            porter_add_target(&mut data, &a),
+            PorterAdd::Added { index: 0 }
+        );
+        assert_eq!(
+            data.target.as_ref(),
+            Some(&a),
+            "the first stored target becomes the selection"
+        );
+        assert_eq!(
+            porter_add_target(&mut data, &b),
+            PorterAdd::Added { index: 1 }
+        );
+        assert_eq!(
+            data.target.as_ref(),
+            Some(&a),
+            "later stores do not move the selection"
+        );
+        assert_eq!(porter_add_target(&mut data, &a), PorterAdd::AlreadyPresent);
+        assert_eq!(data.targets[2], None, "a duplicate takes no slot");
+        for slot in 2..ADVANCED_MAX_TARGETS {
+            let extra = dest([300 + slot as i32, 101, 12]);
+            assert_eq!(
+                porter_add_target(&mut data, &extra),
+                PorterAdd::Added { index: slot }
+            );
+        }
+        assert_eq!(
+            porter_add_target(&mut data, &dest([400, 101, 12])),
+            PorterAdd::Full,
+            "the ninth stored target is refused"
+        );
+        assert_eq!(data.target.as_ref(), Some(&a), "a refusal changes nothing");
+    }
+
+    #[test]
+    fn the_advanced_porter_cycle_wraps_skips_unresolvable_and_needs_a_current() {
+        let (a, b, c) = (
+            dest([203, 101, 12]),
+            dest([206, 101, 12]),
+            dest([209, 101, 12]),
+        );
+        let mut data = PorterData::default();
+        assert_eq!(
+            porter_add_target(&mut data, &a),
+            PorterAdd::Added { index: 0 }
+        );
+        assert_eq!(
+            porter_add_target(&mut data, &b),
+            PorterAdd::Added { index: 1 }
+        );
+        assert_eq!(
+            porter_add_target(&mut data, &c),
+            PorterAdd::Added { index: 2 }
+        );
+        let all = [true; ADVANCED_MAX_TARGETS];
+        assert!(porter_cycle(&mut data, true, &all));
+        assert_eq!(data.target.as_ref(), Some(&b));
+        assert!(porter_cycle(&mut data, true, &all));
+        assert_eq!(data.target.as_ref(), Some(&c));
+        assert!(porter_cycle(&mut data, true, &all));
+        assert_eq!(data.target.as_ref(), Some(&a), "the cycle wraps");
+        assert!(porter_cycle(&mut data, false, &all));
+        assert_eq!(
+            data.target.as_ref(),
+            Some(&c),
+            "backward wraps the other way"
+        );
+        // An unresolvable slot is skipped, never selected (PorterTools.checkTarget).
+        let mut broken = all;
+        broken[1] = false;
+        data.target = Some(a.clone());
+        assert!(porter_cycle(&mut data, true, &broken));
+        assert_eq!(
+            data.target.as_ref(),
+            Some(&c),
+            "b does not resolve, so c wins"
+        );
+        // With a single stored target the cycle lands back on it.
+        let mut single = PorterData::default();
+        assert_eq!(
+            porter_add_target(&mut single, &a),
+            PorterAdd::Added { index: 0 }
+        );
+        assert!(porter_cycle(&mut single, true, &all));
+        assert_eq!(single.target.as_ref(), Some(&a));
+        // No current target: the scan never arms, so nothing is selected.
+        let mut none = PorterData::default();
+        assert_eq!(
+            porter_add_target(&mut none, &a),
+            PorterAdd::Added { index: 0 }
+        );
+        none.target = None;
+        assert!(!porter_cycle(&mut none, true, &all));
+        assert_eq!(none.target, None);
     }
 
     // Slice 10: the destination analyzer's status, signal and 20-tick re-check.

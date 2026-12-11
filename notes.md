@@ -230,7 +230,7 @@ this slice does not implement. Recorded so slice 2 does not carry it:
   and 8 recipe slots, the same block entity) in slice 5. Remaining there: the GUI and its
   ghost-grid editor, the filter module slot, the infusing power discount and `ExtC`, the
   tier-upgrade's component copy (`mcjtylib:copy_components`), and `creative_screen`.
-- **Teleporters:** ~~`charged_porter`~~ (slice 41), `advanced_charged_porter` (9 animation
+- **Teleporters:** ~~`charged_porter`~~ (slice 41), ~~`advanced_charged_porter`~~ (slice 42; 9 animation
   frames each), `teleport_probe`, `matter_transmitter/receiver/beamer/booster`,
   `dialing_device`, `simple_dialer`, `destination_analyzer`, and the
   `playerprops` teleport registry.
@@ -9078,3 +9078,250 @@ to `EXIT:1`. If the GUI cycle cannot be expressed headlessly, stop as
 `blocked(advancedporter-target-cycle)` and name the next family from the gap
 list (the syringe item / `EnvironmentalRenderer` rows in slice 40's coverage
 table).
+
+## Slice 42 — the advanced charged porter (0.2.42, 2026-12-11, SDK 11cd443)
+
+Slice 41's `## Next slice` named **`advanced_charged_porter`** verbatim (notes
+`## Gaps` → Teleporters). **Pin:** Horizon
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`, horizon-mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, mod API `0.2`, game 26.3.
+**Version 0.2.42.** Class **content**, tier **machines** (the same energy-item +
+destination-state shape as slice 41, at the advanced buffer/list/speed).
+
+### Gate first (cycle + list on the slice-41 component) — OPEN on every piece that matters
+
+Recorded in `SLICE42-PLAN.md` with file:line verdicts before any code:
+
+| piece | verdict | evidence |
+|---|---|---|
+| 8-target list rides `chargedporter_data` | open | same declared component (`src/lib.rs` `PORTER_COMPONENT`, `component_types`); body is a free Compound; `Tag::List` round-trips in this port (tank fluids, crafter recipes). Slice-41 bodies without a `targets` key decode as all-holes |
+| cycle selection logic | open | pure scan mirrors `PorterTools.cycleDestination` (`PorterTools.java:66-110`); per-slot resolvability is the glue's `porter_target_resolves` cross-level receiver lookup |
+| cycle trigger without the GUI | open | wheel: pin client hook `mouse_scrolling` (side=client/cancel, gameplay before hotbar) + the buildinggadgets2 precedent (`mouse_scrolling` → `send_chat` server command, server writes the stack); chat command `/rftoolsutility porter-cycle <next\|prev>` (player command, same server path). Headless `scroll-at` probe in the leg did **not** reach the hook (logged in-leg); the chat path the wheel sends was driven and is the parsed evidence. Keybind alternative (`register_key_mapping`/`input_key`, ironjetpacks) exists at this pin, not needed |
+| 1,000,000 charge on item | open | slice-41 `PorterEnergy` parameterized by tier capacity; second `ITEM_ENERGY` registration for the advanced id |
+| countdown /4 + deferred arrival | open | runtime start-at-bonus; slice-41 inventory-tick + pending-teleport queue reused unchanged |
+| GUI slot pick/clear (`GuiAdvancedPorter`) | not ported (recorded gap) | sneak-use and sneak-click-on-thin-air open the GUI upstream (`AdvancedChargedPorterItem.java:57-67`); the port leaves both inert (data unchanged, as upstream's thin-air branch returns it) |
+
+The `blocked(advancedporter-target-cycle)` fallback was **not** taken.
+
+### Derived numbers (jar/upstream at f799314, re-derived this slice)
+
+| Number | Value | Source |
+|---|---|---|
+| list size | 8 (`MAXTARGETS`) | `AdvancedChargedPorterItem.java:16` |
+| capacity / receive | 1,000,000 FE / 2,000 per call (shared receive config) | `TeleportConfiguration.java:102-110`; `ChargedPorterItem.java:117` |
+| speed bonus | 4 (advanced), 1 (basic) | `TeleportConfiguration.java:111-113`; `AdvancedChargedPorterItem.java:28-30`; `ChargedPorterItem.java:179-181` |
+| start cost | `calculateRFCost × 1.5` (cross 100,000 → 150,000; local `(5000+10·dist)·1.5` capped) | `ChargedPorterItem.java:251-252`; `TeleportConfiguration.java:132-140` |
+| countdown | `calculateTime / speedBonus`, integer division (cross 50/4 = 12; local dist-12 5/4 = 1) | `ChargedPorterItem.java:260-262`; `TeleportConfiguration.java:155-163` |
+| list store | dedupe by destination (upstream by id), first free slot, first store becomes current, full list refused unchanged | `AdvancedChargedPorterItem.java:33-54` |
+| cycle | scan 2·8 (next `i%8`, prev `(16-i)%8`); only resolvable slots count; arm on current, select next resolvable; no current ⇒ inert | `PorterTools.java:66-110` |
+| leg arithmetic | cross: the_end `(200,101,0)` → overworld `(300,101,12)`: cost 150,000 spent at once (1,000,000 → 850,000), countdown 12 ticks, arrival `(300.5,102,12.5)` (slice-9 `+1` deviation carried) | computed from the above |
+
+### Implementation
+
+- `src/runtime.rs`: `ADVANCED_PORTER_CAPACITY/SPEED_BONUS/MAX_TARGETS`,
+  `PorterData.targets` (8 slots, default all holes), `porter_receive_tiered`,
+  `porter_start_bonus` (basic `porter_start`/`porter_receive` are its bonus-1 /
+  200,000 delegations), `porter_add_target` (`PorterAdd::{Added, AlreadyPresent,
+  Full}`), `porter_cycle` + 5 tests. Red first (`slice42-red.log`: 259 passed,
+  the 5 new tests FAILED `not yet implemented`), then green.
+- `src/lib.rs`: tiered component encode/decode (`targets` = `Tag::List` of eight
+  `{dim,pos}`/hole compounds; energy clamped per tier), `AdvancedPorterPart`
+  (sneak-click receiver stores into the list; sneak-click elsewhere and sneak-use
+  inert; non-sneak use starts at bonus 4), tiered `PorterEnergy`, registration
+  (item key + part + capability), `porter`/`porter-set` accepting either porter
+  (capacity by held id; porter-set also stores the dressed destination), the
+  player command `porter-cycle` (advanced-only refusal on the basic porter), and
+  the client `mouse_scrolling` hook sending that command as player chat.
+  Glue tests: advanced list round-trip at the million + legacy-body decode, and
+  the advanced readout line.
+- Content: item declaration, handheld model on the jar's base frame, texture,
+  recipe (the jar's `mcjtylib:copy_components` wrapper unwrapped by the existing
+  assembler pipeline — the component copy itself is not carried, deviation
+  below), advancement, lang, creative-tab entry via `tools/assemble_content.py`;
+  manifest bumped to **0.2.42**.
+
+Three defects/probes the re-runs exposed (red logs kept):
+
+1. *Design*: a first cut cycled the selection on sneak-`use` (invented where
+   upstream opens the GUI). On a sneak block-click it also fired and moved the
+   selection the store had just left (AP1: B stored, sel=1,
+   `slice42-e2e-red2-sel.log`, `slice42-e2e-red3-sel2.log`). Removed: sneak-use
+   is inert upstream-shaped (GUI gap), cycling rides wheel/chat only.
+2. *Harness*: receiver B refused `ctl place` from the pad ("no visible face",
+   `slice42-e2e-red1-placeb.log`) although A placed by item in the same shape;
+   B (like C) is setblock + readback. The porter's resolution is the block
+   lookup either way. Also fixed en route: the targets-list parse truncating at
+   the first `]` inside a destination (`slice42-e2e-red4-parse.log`), and the
+   first cross-dimension sneak-click racing the dimension switch
+   (`slice42-e2e-red5-clickc.log` — now re-stands on the floor, asserts the
+   parsed position, retries with the interact error captured).
+3. *Evidence*: the slice-31 selftest log was found **0 B** after this slice's
+   e2e pulls (intact at slice start: 17,152 B). Restored byte-identical from
+   the guard copy `../e2e-guard/rftoolsutility-20261210-201038-552867.log`
+   (sha256 `93f05120…`, trailing `EXIT:1`) and re-verified at the gate; no
+   evidence deleted.
+
+### Deviations (recorded, not reproduced silently)
+
+- **No GUI**: `GuiAdvancedPorter` (slot pick/clear buttons) is not ported;
+  sneak-use and thin-air sneak-clicks are inert where upstream opens it.
+  Cycling (next/prev) covers selection movement; explicit slot pick and
+  per-slot clear wait for a GUI slice.
+- **Headless wheel drive**: the client wheel hook is wired (buildinggadgets2
+  shape), but `ctl scroll-at` in the headless leg did not reach it (logged
+  in-leg). The cycle's parsed evidence is the identical server command the
+  wheel sends. On a rendered client the wheel is the upstream-shaped trigger.
+- **Arrival offset**: slice-9's standing `+1` (not upstream's same-dim `+1` /
+  cross-dim `+1.5`), carried from slice 41.
+- **Speed bonus 0**: upstream's config range admits 0, where the Java
+  `calculateTime / 0` throws; the port treats bonus < 1 as 1.
+- **Recipe component copy dropped**: the advanced recipe's
+  `mcjtylib:copy_components` wrapper is unwrapped to its inner shaped recipe
+  (the assembler's standing transform); a crafted advanced porter does not
+  inherit the ingredient basic porter's charge/dial. The recipe craft itself
+  is not legs-proved (slice-41 precedent: the e2e gives the porter; the
+  ingredients are `redstone_block`/`diamond`/`charged_porter`).
+
+### Red → green (unit, verbatim)
+
+```
+test result: FAILED. 259 passed; 5 failed; 0 ignored; 0 measured; 0 filtered out
+  runtime::tests::the_advanced_porter_receive_is_capped_at_a_million_by_room_and_per_call ... FAILED (not yet implemented)
+  runtime::tests::the_advanced_porter_spends_half_again_and_divides_the_countdown_by_four ... FAILED (not yet implemented)
+  runtime::tests::an_advanced_porter_with_targets_but_no_selection_is_inert ... FAILED (not yet implemented)
+  runtime::tests::the_advanced_porter_adds_dedupes_and_refuses_the_ninth_target ... FAILED (not yet implemented)
+  runtime::tests::the_advanced_porter_cycle_wraps_skips_unresolvable_and_needs_a_current ... FAILED (not yet implemented)
+```
+
+(`slice42-red.log`.) Green: `slice42-sdk-test2.log` — **265 passed; 0 failed**
+(259 + 5 runtime + 1 glue).
+
+### Gate lines
+
+```
+$ cargo test --offline                                    265 passed; 0 failed          (build-slot rfu-42-test, exit 0)
+$ cargo clippy --all-targets --offline -- -D warnings     0 warnings (fmt --check clean) (build-slot rfu-42-clippy, exit 0)
+$ cargo horizon-mod build                                 Built ./target/horizon-mod/rftoolsutility.hmod (SDK 11cd443, twice, identical sha)
+$ cargo horizon-mod check rftoolsutility.hmod             rftoolsutility 0.2.42 (native-mod, format native-1/11cd4438f…/e59da909…, for 26.3)
+$ cargo horizon-mod fits … --build 11cd4438f…             11cd443  made for
+$ python3 ports/tools/verify-sdk-package.py rftoolsutility      1/1 package(s) verified
+```
+
+`HORIZON_SDK_BASE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite/ports/_shared/sdk/11cd443/channel`
+was exported for the `check`/`fits` call (scoped local lease, `BUILD_LOCAL=1` only
+there and for the e2e legs whose scripts name absolute paths; all compile steps
+remote-forwarded with `BUILD_LOCAL` unset). The launcher game build compiled the
+advanced porter against the pinned prebuilt game
+(`slice42-launcher-build2.log`, exit 0). The root
+`../_shared/evidence/rftoolsutility/sdk-test.log` was refreshed from this slice's
+full-suite log after the last slot run (a remote pull had overwritten it with an
+85-test log), so its `tests` line reads the current 265.
+
+### In game (evidence under `../_shared/evidence/rftoolsutility/repin-11cd443/`)
+
+`tools/e2e-advancedporter.sh` on the launcher-built game
+(`slice42-launcher-build2.log`, exit 0), one lease per leg, every log ending with
+its exit. Headless parsed readout only — no rendered output is claimed for this leg.
+
+| log | verdict |
+|---|---|
+| `e2e-0.2.42-default.log` | **PASS**, `EXIT:0` — AP0–AP6 |
+| `e2e-0.2.42-selftest.log` | **FAIL: SELFTEST arrival: the player crossed to minecraft:overworld at 300.5,102.0,12.5, expected it to stay in the_end (the inverted assertion proves the arrival can fail)**, `EXIT:1` |
+| `e2e-0.2.42-porter-default.log` | **PASS**, `EXIT:0` — slice-41 CP0–CP5 re-run fresh on 0.2.42 |
+| `e2e-0.2.42-porter-selftest.log` | **FAIL: SELFTEST teleport…**, `EXIT:1` — slice-41 inversion re-run fresh |
+
+Parsed transcript (AP legs; every claim a nonce-pinned field or parsed `ctl state`):
+
+```
+AP0: porter energy=0/1000000 target=none timer=-1 targets=[none×8] sel=- nonce=1
+AP1: stored A: targets=[minecraft:the_end@[203, 101, 12],none,…] sel=0            (nonce=2)
+     stored B: targets=[A,B,none,…] sel=0                                        (selection unmoved)
+AP2: duplicate A store: list unchanged, sel=0
+AP3: sneak-use inert (sel=0, energy=0); porter-cycle next A->B (sel=1);
+     porter-cycle prev B->A (sel=0);
+     wheel probe: scroll-at did not cycle headless (logged); chat path driven
+AP4: C stored slot 2 + selected; after use: energy=850000 timer=7 (first parsed
+     read; countdown armed at 50/4=12, unit-pinned);
+     arrival: dimension=minecraft:overworld position=300.5,102.0,12.5
+AP5: target-less: dimension=minecraft:the_end position=200.5,101.0,0.5 (unchanged, unspent)
+AP6: porter-cycle on the basic porter -> "porter-cycle is for the advanced charged porter."
+     give rftoolsutility:not_a_porter -> rc=1, "unknown item rftoolsutility:not_a_porter"
+```
+
+`SELFTEST=1 SELFTEST_AT=arrival` inverts the AP4 crossing and fails as designed
+(`FAIL: SELFTEST arrival…`, `EXIT:1`), so the arrival can fail. Prior legs: the
+slice-41 porter CP0–CP5 legs were **re-run fresh** on this package (above,
+default PASS + selftest EXIT:1) because the component encode changed under them;
+the environmental17–21 legs (EN17–EN21, packages 0.2.36–0.2.40) touch no porter
+code and stay green under `check-e2e-logs.py --strict` in this run — disclosed
+untouched-paths per the slice-41 precedent, not re-run fresh.
+
+### Coverage after slice 42
+
+| family | status |
+|---|---|
+| `rftoolsutility:advanced_charged_porter` (item, model, texture, recipe, advancement, lang) | tested — AP0 fresh read; AP6 unknown-sibling refusal; recipe carried, craft not legs-proved (deviation above) |
+| 8-slot target list on the component (store/dedupe/first-hole/full) | tested — AP1/AP2 parsed `targets=[…] sel=…`; full-list refusal unit-proved (9th store) |
+| cycle selection next/prev (wrap, skip-unresolvable, no-current inert) | tested — AP3 parsed A→B→A via the chat path; skip/no-current unit-proved; wheel drive headless **not** reached (disclosed) |
+| 1,000,000 charge buffer, 1.5× spend at start | tested — AP4: 1,000,000 → 850,000 (150,000 cross-dim); unit per-call/room caps |
+| countdown `calculateTime/4` + deferred cross-dim arrival | tested — AP4: first parsed timer 7 (armed 12 = 50/4, unit-pinned), parsed arrival `minecraft:overworld` at `(300.5,102,12.5)` |
+| target-less inertness (selection cleared, list retained) | tested — AP5: parsed position unchanged, nothing spent, list retained |
+| sneak-use inert (GUI-open upstream) | tested — AP3: selection/charge unchanged under shift+use |
+| `porter-cycle` on the basic porter refused | tested — AP6 gate line + basic dial unchanged |
+| basic porter CP0–CP5 (slice 41) | tested — re-run fresh on 0.2.42 (`e2e-0.2.42-porter-*.log`) |
+| GUI slot pick/clear (`GuiAdvancedPorter`), charge-frame model overrides | not ported (recorded gap) |
+| the environmental controller legs EN17–EN21 (slices 36–40) | tested — unchanged by this slice, green under `check-e2e-logs.py --strict` this run |
+| a `rftoolsbase:` recipe craft | `blocked(rftoolsbase:machine_frame)` — the parent port's items; the e2e gives the porter |
+
+Skills: superpowers/using-superpowers, writing-plans, test-driven-development, systematic-debugging, verification-before-completion; BeautifulRust/rust-best-practices (rust-review and rust-port did not apply: this is an additive clean-room variant on the slice-41 item surface, neither an audit nor a translation)
+
+### Artifact
+
+| File | Size | SHA-256 | Entries |
+|---|---:|---|---:|
+| `rftoolsutility.hmod` (port root) | 358,529 B | `4887a956d6bbf1446e54d72bd39d5552c4db5d59c41731148b8147e69cc50830` | 472 |
+
+Built twice with `rm -f Cargo.lock` before each (identical sha256), **no packed
+`Cargo.lock`**. `check` names `11cd4438f…`/`e59da909…`,
+`fits --build 11cd4438f…` → `11cd443 made for`, `verify-sdk-package.py rftoolsutility`
+→ **1/1**.
+
+### Changelog for 0.2.42
+
+> Supersedes 0.2.41. Adds the advanced charged porter
+> (`rftoolsutility:advanced_charged_porter`): the charged porter at a
+> 1,000,000 FE buffer with an eight-slot stored-target list in the same
+> `chargedporter_data` component and a `calculateTime/4` countdown. Sneaking
+> right-clicks on receivers store destinations (deduped, first free slot,
+> first store selected); the mouse wheel — and `/rftoolsutility porter-cycle
+> next|prev`, the command the wheel sends — cycles the selection among
+> resolvable stored targets; a right-click teleports at the transmitter cost
+> marked up by half (cross-dimension 150,000), spends instantly and arrives
+> through the deferred world-tick path. Selection-less porters are inert.
+> Proved in game (tools/e2e-advancedporter.sh, AP0–AP6): fresh
+> `0/1000000` with an empty list, stores/dedupe/cycle parsed, survival
+> cross-dimension arrival in `minecraft:overworld` at the receiver with
+> 150,000 spent (1,000,000 → 850,000), target-less inert, basic porter and
+> unknown ids refused, SELFTEST inversion `EXIT:1`; slice-41 porter legs
+> re-run green on this package.
+
+## Next slice
+
+The next recorded gap is the **syringe item** (`## Gaps (the rest of the mod)` →
+Environmental controller: `syringe`; coverage rows slices 36–40 "the syringe
+item … not ported"): `SyringeItem`/`SyringeData`
+(`modules/spawner/items/SyringeItem.java`, `modules/spawner/data/SyringeData.java:12`
+— `{mob, level}` in a persistent item component; the `rftoolsutility:syringe`
+recipe serializer is already registered and its recipes carried as inert data
+over the module items). Tier **machines** (an item component written by an
+entity interaction, read by the spawner/module recipes). Gate first on the
+pin's entity-interaction surface for a held item (`interact-entity` in the
+harness) and on the component riding the same declaration pattern as the
+porter. Concrete `ctl` check: a survival player sneaks/right-clicks a known
+mob with a fresh syringe, the readout parses the stored mob id at level ≥1;
+using a filled syringe on a living mob (or the spawner recipes it feeds)
+consumes/raises level as upstream's injection count does; an empty syringe on
+a non-living target and `SELFTEST_AT=<leg>` inversion fail as designed. If the
+entity-interaction surface cannot write the stack headlessly, stop as
+`blocked(syringe-interaction-surface)` and name the next gap (`teleport_probe`
+from the Teleporters row).
