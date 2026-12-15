@@ -1,6 +1,6 @@
 id = "rftoolsutility"
 name = "RFTools Utility"
-version = "0.2.43"
+version = "0.2.45"
 description = """A port of RFTools Utility for Horizon: the tank, a 32,000 mB fluid tank that holds
 one fluid at a time, takes and gives a bucket on a right click, exposes the fluid
 capability on every face and shows its fill level through the jar's own nine textures;
@@ -73,7 +73,10 @@ one-and-a-half times the transmitter's start cost and teleports the holder to th
 after the dial's own ticks; and the syringe, an item that captures a living mob's essence on a right-click
 (upstream: a left-click blow) — the first capture stores the mob at level 1, each repeat
 injection raises it to at most 10, and a full syringe used on the spawner sets the mob it
-spawns.
+spawns; and the teleport probe, an item that snapshots a dialed matter transmitter's stored
+destination and its receiver's readiness onto itself when used on that transmitter — an
+undialed transmitter or any other block leaves it untouched — read back by
+`/rftoolsutility probe`.
 `/rftoolsutility environmental` reads the player's own full effect list
 (`effects=id@amp,…`) back from the game.
 The display-only digit is not ported: upstream has no redstone output, only a client
@@ -93,5 +96,5 @@ capabilities = ["registries"]
 
 [native]
 game = "26.3"
-horizon = "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be"
+horizon = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

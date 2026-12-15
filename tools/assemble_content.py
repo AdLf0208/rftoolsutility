@@ -469,6 +469,11 @@ CARRIED_ASSETS = [
     "assets/rftoolsutility/textures/item/syringeitem0.png",
     "data/rftoolsutility/advancement/recipes/misc/syringe.json",
     "data/rftoolsutility/recipe/syringe.json",
+    # Slice 44: the teleport probe. The jar ships its texture and handheld
+    # model but no recipe, advancement or lang key (upstream it is
+    # uncraftable); the model is generated below in the jar's own shape and
+    # the lang line is set from the GUI title (recorded adaptation).
+    "assets/rftoolsutility/textures/item/teleportprobeitem.png",
 ]
 # Slice 8: the jar's `living/*` item tags, byte for byte. A spawner recipe's empty `object` is
 # upstream's "living?" form, and these tags are the yield a living item carries
@@ -648,6 +653,7 @@ TAB = {
         f"{MOD}:charged_porter",
         f"{MOD}:advanced_charged_porter",
         f"{MOD}:syringe",
+        f"{MOD}:teleport_probe",
     ],
 }
 
@@ -1001,6 +1007,7 @@ LANG_KEYS = [
     "item.rftoolsutility.charged_porter",
     "item.rftoolsutility.advanced_charged_porter",
     "item.rftoolsutility.syringe",
+    "item.rftoolsutility.teleport_probe",
     "message.rftoolsutility.environmental_controller.header",
     "message.rftoolsutility.regeneration_module.header",
     "message.rftoolsutility.regenerationplus_module.header",
@@ -1130,6 +1137,10 @@ def main() -> None:
 
     with zipfile.ZipFile(JAR) as jar:
         lang = json.loads(jar.read(f"assets/{MOD}/lang/en_us.json"))
+        # Slice 44: the jar ships no lang key for the probe; its GUI title is
+        # "Teleport Probe" (`GuiTeleportProbe.java:51`), which is the name a
+        # user sees. Recorded adaptation, set only when absent.
+        lang.setdefault("item.rftoolsutility.teleport_probe", "Teleport Probe")
         for name in CARRIED_ASSETS:
             target = CONTENT / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -1386,6 +1397,7 @@ def main() -> None:
         "charged_porter",
         "advanced_charged_porter",
         "syringe",
+        "teleport_probe",
     ):
         dump(
             assets / "items" / f"{name}.json",
@@ -1416,6 +1428,16 @@ def main() -> None:
         {
             "parent": "minecraft:item/handheld",
             "textures": {"layer0": f"{MOD}:item/syringeitem0"},
+        },
+    )
+    # Slice 44: the probe's model, the jar's own handheld shape (its texture
+    # is carried above); generated like the porter's/syringe's so the jar's
+    # model file itself stays unpacked evidence only.
+    dump(
+        assets / "models" / "item" / "teleport_probe.json",
+        {
+            "parent": "minecraft:item/handheld",
+            "textures": {"layer0": f"{MOD}:item/teleportprobeitem"},
         },
     )
     dump(assets / "lang" / "en_us.json", {key: lang[key] for key in LANG_KEYS})
@@ -1468,6 +1490,7 @@ def main() -> None:
         "charged_porter",
         "advanced_charged_porter",
         "syringe",
+        "teleport_probe",
     ):
         dump(data_dir / "horizon" / "item" / f"{name}.json", {"template": "minecraft:stick"})
     dump(data_dir / "horizon" / "creative_tab" / f"{MOD}.json", TAB)

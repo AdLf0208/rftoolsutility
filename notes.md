@@ -9522,17 +9522,146 @@ names `11cd4438f…`/`e59da909…`, `fits --build 11cd4438f…` → `11cd443 mad
 > ids refused; `SELFTEST_AT=capture` inversion `EXIT:1`; slice-41/42 porter
 > legs re-run green on this package.
 
+## Slice 44 — the teleport probe (0.2.45, 2026-12-15, SDK 7ec3f5b)
+
+Slice 43's `## Next slice` named the **teleport probe** (quoted verbatim in
+the gate log `../_shared/evidence/rftoolsutility/nextslice-7ec3f5b-gate.log`).
+**Pin:** Horizon `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`, horizon-mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, mod API `0.2`, game 26.3.
+**Version 0.2.45** (brief target; the in-tree 0.2.44 intermediate was never
+built or published — delivered package and author-repo main were both
+0.2.43, and registry main verified via the GitLab API holds neither 0.2.44
+nor 0.2.45). Class **content**, tier **machines**+logic. Recorded in
+`SLICE44-PLAN.md` (with a respawn amendment for pin/version).
+
+**History of this slice:** a predecessor implemented the probe at pin
+`11cd443` (unit red→green 277 tests, `slice44-red.log`/`slice44-green.log`
+in `../_shared/evidence/rftoolsutility/repin-11cd443/`) and was cancelled
+before building, proving or recording it — the delivered package stayed
+0.2.43. This respawn re-gated at `7ec3f5b` (gate log above: licence MIT
+exit 0, dispatch OURS-on-main exit 0, queue 4/5+0 waiting so compile steps
+forwarded first), re-cut the manifest pin, applied the predecessor's
+unapplied fmt diffs, and proved the slice fresh. Artefact semantics are
+re-derived in `SLICE44-PLAN.md` from upstream `f799314`: `TeleportProbeItem`
+opens the receiver-list GUI on use (no `useOn` upstream), the list rides
+`TeleportDestinations` (which this port does not have — slice-9 deviation),
+and double-clicking an entry force-teleports via `PorterTools`. The port's
+readable half is the GUI-less snapshot: a click on a dialed transmitter
+stores its destination + receiver readiness on the probe's `probe_data`
+component, read back by `/rftoolsutility probe`.
+
+### Gate lines (local pipeline, forwarded-first)
+
+```
+$ ports/tools/local-pipeline.sh rftoolsutility   (BUILD_LOCAL unset, HORIZON_SDK_BASE=…/sdk/7ec3f5b/channel)
+  unit PASS (remote, 277 passed) · clippy PASS (remote) · fmt PASS (remote, run 2)
+  build×2 PASS identical · check 0.2.45 native-1/7ec3f5b…/e59da909… PASS · fits 7ec3f5b made for
+  verify-sdk-package PASS · check-slice PASS     (run 1: fmt FAIL on one import hunk + stale root package, fixed and re-run)
+```
+
+Evidence: `../_shared/evidence/rftoolsutility-pipeline/20261215-120513/`
+(run 2 all-PASS except the e2e-log gate on the recurring 0-byte
+`e2e-0.2.31-selftest.log`, restored verbatim from the e2e-guard copy
+sha256 `93f05120…` after the last forwarded pull — slices 31–43 record the
+same recurrence). Root `sdk-test.log` refreshed from the run-2 unit log
+(277 tests).
+
+### In game — GitHub-hosted acceptance leg (Tier G primary)
+
+Author repo `AdLf0208/rftoolsutility` exists, so the hosted leg ran first
+on branch `test/github-actions-rftoolsutility` (template adapted to
+`tools/e2e-probe.sh`, `RUN_SELFTEST=true`; branch head `309fc62`):
+
+| run | verdict |
+|---|---|
+| 49516851221 | ladder PASS; e2e FAIL at PB1 (`ctl interact` refused, harness failed hard) |
+| 49520618521 | ladder PASS; e2e FAIL at PB1 (all 3 click retries refused) |
+| 49528917129 | ladder PASS; e2e FAIL at PB3 — reply quoted: `no face of block [203, 101, 8] is visible from here: minecraft:stone at [202, 101, 8] is in the way` (the stone control occluded the transmitter's west face; PB1's inertness had been vacuous) |
+| **49529584433** | **ladder PASS + e2e PASS, EXIT:0** (released launcher 0.2.110 `native-build` direct, `native-7ec3f5b-73370bf0dcc5 built`) |
+
+A forwarded remote leased leg reproduced the PB1 refusal before the
+occlusion was diagnosed (`repin-7ec3f5b/e2e-0.2.45-probe-default-forwarded-fail.log`,
+FAIL + EXIT:1, kept). Mirrored logs:
+`../_shared/evidence/github-actions-probes/rftoolsutility/run-49529584433/`;
+canonical copies in `../_shared/evidence/rftoolsutility/repin-7ec3f5b/`.
+
+Parsed transcript (hosted run 49529584433, PB0–PB5):
+
+```
+PB0: probe dest=none status=none nonce=1
+PB1: probe dest=none status=none nonce=2   (undialed transmitter, click lands, inert)
+PB2: probe dest=none status=none nonce=3   (stone control, inert)
+PB3: probe dest=minecraft:the_end@[203, 101, 12] status=ok nonce=4
+PB4: probe dest=minecraft:the_end@[203, 101, 12] status=warn nonce=5  (receiver drained to 0 FE)
+PB5: give rftoolsutility:not_a_probe refused
+PASS: … SELFTEST_AT=probe inverts the dialed probe and fails.   EXIT:0
+SELFTEST leg: FAIL: SELFTEST probe: the probe stored dest=… status=ok, expected it to stay none/none   EXIT:1
+```
+
+Headless parsed readout only — no rendered output is claimed for this leg
+(no screenshots; the probe has no client surface in this port). Harness
+fixes during the leg, each after a quoted failure: the `ctl interact`
+rc/reply are logged instead of failing the leg (an inert Pass answers
+rc=1, and its quoted reply is what exposed the occlusion), and the stone
+control moved from [202,101,8] to [203,101,7], out of the aim line.
+Neither touches the packaged bytes (tools/ is not packed).
+
+### Coverage after slice 44
+
+| family | status |
+|---|---|
+| `rftoolsutility:teleport_probe` (item, handheld model, jar texture, lang from GUI title; no recipe — none upstream) | tested — PB0 fresh `none/none`; PB5 unknown id refused |
+| probe click on a dialed transmitter stores destination + readiness | tested — PB3 parsed `dest=minecraft:the_end@[203, 101, 12] status=ok` |
+| undialed transmitter / wrong block inert (prior probe kept) | tested — PB1/PB2 parsed `none/none` after landing clicks; unit: prior probe survives an undialed click |
+| readiness is read, not assumed (warn at 0 FE) | tested — PB4 parsed `status=warn`; unit: warn stored verbatim, re-probe overwrites |
+| receiver-list GUI (`GuiTeleportProbe`, `PacketGetAllReceivers`) | not ported — no `TeleportDestinations` registry in this port (slice-9 deviation) |
+| force-teleport by probe (`PorterTools.forceTeleport`) | not ported — recorded gap, next slice below |
+| syringe/porter/environmental legs (slices 36–43) | tested — unchanged by this slice; their logs stay green under `check-e2e-logs.py --strict` (disclosed untouched-paths) |
+
+Skills: superpowers/using-superpowers, writing-plans, test-driven-development, systematic-debugging, verification-before-completion; BeautifulRust/rust-best-practices (rust-review and rust-port did not apply: completing a predecessor's additive clean-room slice at a new pin, neither an audit nor a translation)
+
+### Artifact
+
+| File | Size | SHA-256 | Entries |
+|---|---:|---|---:|
+| `rftoolsutility.hmod` (port root) | 369,099 B | `9520f1ecbe4dc0e03cdb94b7efcca9449c8e898b80f018750b0b91edab0517a9` | 482 |
+
+Built twice byte-identical (pipeline build1/build2, no packed `Cargo.lock`);
+`check` names `7ec3f5b…`/`e59da909…`, `fits --build 7ec3f5b…` → `made for`,
+`verify-sdk-package.py rftoolsutility` → **1/1**.
+
+### Changelog for 0.2.45
+
+> Supersedes 0.2.44 (never built or published; the last published package
+> in the tree was 0.2.43). Adds the teleport probe
+> (`rftoolsutility:teleport_probe`): upstream opens a receiver-list GUI —
+> this port has no destination registry and no screen, so a click on a
+> dialed matter transmitter snapshots its destination and its receiver's
+> readiness (`ok`/`warn`/`unknown`) onto the probe's `probe_data`
+> component, read back by `/rftoolsutility probe`; undialed transmitters
+> and other blocks are inert. Re-cut at Horizon pin `7ec3f5b`.
+> Proved in game (tools/e2e-probe.sh, hosted run 49529584433): fresh
+> `none/none`, inert on undialed/stone, dialed+charged parses
+> `dest=minecraft:the_end@[203, 101, 12] status=ok`, drained re-reads
+> `status=warn`, unknown ids refused, `SELFTEST_AT=probe` inversion
+> `EXIT:1`.
+
 ## Next slice
 
-The next recorded gap is the **teleport probe** (`## Gaps (the rest of the mod)`
-→ Teleporters: `teleport_probe`; the slice-43 brief's named fallback). Tier
-**machines**+logic (the probe item's use on the teleporter family). Gate first
-on the pin's held-item use-on-block surface for the transmitter/receiver ids
-and on the item component riding the porter declaration pattern. Concrete
-`ctl` check: a survival player uses the probe on a dialed transmitter, the
-readout parses the probed destination/readiness it stores; using it on an
-undialed transmitter and `SELFTEST_AT=<leg>` inversion fail as designed. If
-the probe's target state cannot be read headlessly, stop as
-`blocked(teleport-probe-surface)` and name the next gap (the module-recipe
-grid craft `blocked(module-recipe-grid-craft)` from slice 43, or the
-`screens` family).
+The next recorded gap is **force-teleport by probe** (slice 44 coverage:
+"`PorterTools.forceTeleport` | not ported"). Upstream double-clicking a
+receiver-list entry teleports the player only while a probe is in hand,
+arriving at `x+0.5, y+1, z+0.5` cross-dimension / `y+1.5` same-dimension
+(`PorterTools.java:43-59`, re-derived in `SLICE44-PLAN.md`). Tier
+**machines**+logic: the probe already stores the destination (`probe_data`),
+and the deferred cross-dimension teleport path exists (slice-9 transmitter,
+slices 41–42 porters). Concrete `ctl` check: probe a dialed transmitter
+(dest parsed as in PB3), then the GUI-less equivalent of the double-click
+(`/rftoolsutility probe-teleport` or a probe use) while holding the probe —
+the survival player arrives at the probed receiver coordinate in its
+dimension; with no probe/no stored destination it is inert and moves
+nobody; `SELFTEST_AT=teleport` inversion fails as designed. Gate first on
+the porter deferred-teleport surface at the then-current pin; if the probe
+cannot gate the teleport headlessly, stop as `blocked(probe-force-teleport-surface)`
+and name the next gap (`blocked(module-recipe-grid-craft)` from slice 43,
+or the `screens` family).

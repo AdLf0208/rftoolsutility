@@ -1161,6 +1161,44 @@ pub fn syringe_matches_recipe(data: &SyringeData, mob: &str) -> bool {
     data.mob.as_deref() == Some(mob) && syringe_percent(data.level) >= 100
 }
 
+// Slice 44: the teleport probe (`TeleportProbeItem`). Upstream's probe opens
+// a GUI listing every registered receiver (plus one entry per dimension);
+// this port has no destination registry and no screen, so a probe click on a
+// dialed matter transmitter snapshots that transmitter's stored destination
+// and its receiver readiness (`checkReceiverStatus`) onto the probe itself —
+// the GUI-less equivalent of one list entry, recorded in the port's notes.
+
+/// What a probe carries after a click on a dialed transmitter: the stored
+/// destination and the receiver's readiness at click time. A fresh probe has
+/// probed nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ProbeData {
+    pub destination: Option<Destination>,
+    pub status: Option<AnalyzerStatus>,
+}
+
+/// One probe click: `is_transmitter` is whether the clicked block is a
+/// matter transmitter, `destination` its stored dial (`None` when undialed),
+/// `status` the readiness that dial resolves to. Only a dialed transmitter
+/// changes the probe; anything else is inert and keeps the prior probe.
+/// Answers whether the probe changed.
+pub fn probe_click(
+    data: &mut ProbeData,
+    is_transmitter: bool,
+    destination: Option<&Destination>,
+    status: AnalyzerStatus,
+) -> bool {
+    if !is_transmitter {
+        return false;
+    }
+    let Some(destination) = destination else {
+        return false;
+    };
+    data.destination = Some(destination.clone());
+    data.status = Some(status);
+    true
+}
+
 // Slice 10: the destination analyzer. Upstream's analyzer block is passive — it has no block
 // entity and no redstone output. Its whole effect is to let a dialed transmitter run
 // `MatterTransmitterTileEntity.checkReceiverStatus` every 20 ticks: the transmitter's status
@@ -4051,6 +4089,84 @@ mod tests {
             &SyringeData::default(),
             "minecraft:witch"
         ));
+    }
+
+    // Slice 44: the teleport probe's click rules.
+
+    fn probed_dest() -> Destination {
+        Destination {
+            dimension: "minecraft:the_end".to_owned(),
+            pos: [203, 101, 12],
+        }
+    }
+
+    #[test]
+    fn a_probe_on_a_dialed_transmitter_stores_destination_and_readiness() {
+        let mut data = ProbeData::default();
+        assert!(probe_click(
+            &mut data,
+            true,
+            Some(&probed_dest()),
+            AnalyzerStatus::Ok
+        ));
+        assert_eq!(data.destination, Some(probed_dest()));
+        assert_eq!(data.status, Some(AnalyzerStatus::Ok));
+    }
+
+    #[test]
+    fn a_probe_on_an_undialed_transmitter_is_inert() {
+        let mut fresh = ProbeData::default();
+        assert!(!probe_click(
+            &mut fresh,
+            true,
+            None,
+            AnalyzerStatus::Unknown
+        ));
+        assert_eq!(fresh, ProbeData::default());
+        // A prior probe survives an undialed click: inert never clears.
+        let mut probed = ProbeData {
+            destination: Some(probed_dest()),
+            status: Some(AnalyzerStatus::Ok),
+        };
+        assert!(!probe_click(
+            &mut probed,
+            true,
+            None,
+            AnalyzerStatus::Unknown
+        ));
+        assert_eq!(probed.destination, Some(probed_dest()));
+        assert_eq!(probed.status, Some(AnalyzerStatus::Ok));
+    }
+
+    #[test]
+    fn a_probe_on_a_wrong_block_is_inert_even_when_dialed() {
+        let mut data = ProbeData::default();
+        assert!(!probe_click(
+            &mut data,
+            false,
+            Some(&probed_dest()),
+            AnalyzerStatus::Ok
+        ));
+        assert_eq!(data, ProbeData::default());
+    }
+
+    #[test]
+    fn the_readiness_is_stored_not_assumed_and_a_reprobe_overwrites() {
+        let mut data = ProbeData::default();
+        assert!(probe_click(
+            &mut data,
+            true,
+            Some(&probed_dest()),
+            AnalyzerStatus::Warn
+        ));
+        assert_eq!(data.status, Some(AnalyzerStatus::Warn));
+        assert!(probe_click(
+            &mut data,
+            true,
+            Some(&probed_dest()),
+            AnalyzerStatus::Ok
+        ));
+        assert_eq!(data.status, Some(AnalyzerStatus::Ok));
     }
 
     // Slice 10: the destination analyzer's status, signal and 20-tick re-check.

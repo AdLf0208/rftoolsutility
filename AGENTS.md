@@ -1,5 +1,6 @@
 # Working on a native Horizon mod (SDK format)
 
+Placement superseded by root AGENTS.md GH-primary ruling 2026-12-15: hosted pipeline first; local/remote fallback only per exact leg — placement lines below do not apply.
 > **Build slots (v2, 2026-11-09):** every build/test/e2e goes through the
 > campaign runner (`ports/tools/build-slot.sh` from the campaign root,
 > `../tools/build-slot.sh` from this port). It **blocks in the kernel** until a
@@ -37,14 +38,14 @@ an unstamped name.
 Validate, in one lease each:
 
 ```sh
-BUILD_LOCAL=1 ../tools/build-slot.sh run --job sdk-rfu --port ports/rftoolsutility --step test \
+../tools/build-slot.sh run --job sdk-rfu --port ports/rftoolsutility --step test \
     -- bash -c 'cd ports/rftoolsutility && CARGO_INCREMENTAL=0 cargo test --offline'
-BUILD_LOCAL=1 ../tools/build-slot.sh run --job sdk-rfu --port ports/rftoolsutility --step lint \
+../tools/build-slot.sh run --job sdk-rfu --port ports/rftoolsutility --step lint \
     -- bash -c 'cd ports/rftoolsutility && cargo fmt --check &&
         CARGO_INCREMENTAL=0 cargo clippy --all-targets --offline -- -D warnings'
-BUILD_LOCAL=1 ../tools/build-slot.sh run --job sdk-rfu --port ports/rftoolsutility --step build \
+../tools/build-slot.sh run --job sdk-rfu --port ports/rftoolsutility --step build \
     -- bash -c 'cd ports/rftoolsutility && rm -f Cargo.lock && CARGO_INCREMENTAL=0 cargo horizon-mod build'
-BUILD_LOCAL=1 ../tools/build-slot.sh run --job sdk-rfu --port ports/rftoolsutility --step check \
+../tools/build-slot.sh run --job sdk-rfu --port ports/rftoolsutility --step check \
     -- bash -c 'cd ports/rftoolsutility && cargo horizon-mod check rftoolsutility.hmod &&
         cargo horizon-mod fits rftoolsutility.hmod --build nightly'
 ```

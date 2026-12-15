@@ -70,15 +70,15 @@ pub mod runtime;
 
 use runtime::{
     ADVANCED_MAX_TARGETS, ADVANCED_PORTER_CAPACITY, ADVANCED_PORTER_SPEED_BONUS, AVERAGE_YIELD,
-    AnalogData, BEAMER_CAPACITY, BEAMER_RECEIVE, BOOST_RF, BUCKET, BUFFER_IN, BUFFER_IN_SLOTS,
-    BUFFER_OUT, BUFFER_OUT_SLOTS, CAPACITY, CHANNEL_UNSET, CRAFTER_CAPACITY, CRAFTER_RECEIVE,
-    CRAFTER_SLOTS, CheckStack, Click, CounterData, CounterState, CraftMode, CrafterTier,
-    DamageMode, Destination, ENVIRONMENTAL_CAPACITY, ENVIRONMENTAL_EFFECT_DURATION,
+    AnalogData, AnalyzerStatus, BEAMER_CAPACITY, BEAMER_RECEIVE, BOOST_RF, BUCKET, BUFFER_IN,
+    BUFFER_IN_SLOTS, BUFFER_OUT, BUFFER_OUT_SLOTS, CAPACITY, CHANNEL_UNSET, CRAFTER_CAPACITY,
+    CRAFTER_RECEIVE, CRAFTER_SLOTS, CheckStack, Click, CounterData, CounterState, CraftMode,
+    CrafterTier, DamageMode, Destination, ENVIRONMENTAL_CAPACITY, ENVIRONMENTAL_EFFECT_DURATION,
     ENVIRONMENTAL_MOB_MULTIPLIER, ENVIRONMENTAL_RECEIVE, FEATHERFALLING_BUFF_TICKS,
     FEATHERFALLINGPLUS_BUFF_TICKS, FLIGHT_BUFF_TICKS, GHOST_INPUT, GHOST_RESULT, HIGH_YIELD,
     InvCheckerData, LOW_YIELD, LogicInputs, LogicTable, MATTER_STORAGE, MAX_BEAM_DISTANCE,
     MatterSource, MobRecipe, NOTELEPORT_AREA_GRACE_TICKS, NoTeleportArea,
-    PEACEFUL_AREA_GRACE_TICKS, PORTER_CAPACITY, PorterAdd, PorterData, PorterTick,
+    PEACEFUL_AREA_GRACE_TICKS, PORTER_CAPACITY, PorterAdd, PorterData, PorterTick, ProbeData,
     RECEIVER_CAPACITY, RECEIVER_RECEIVE, RF_PER_TICK, RedstoneChannels, SENSOR_OFF, SENSOR_ON,
     SPAWNER_CAPACITY, SPAWNER_RECEIVE, SensorKind, SequencerData, SequencerMode, SequencerState,
     Speed, SyringeData, TRANSMITTER_CAPACITY, TRANSMITTER_RECEIVE, Tank, TimerData, TimerState,
@@ -92,9 +92,9 @@ use runtime::{
     invchecker_countdown, invchecker_due, invchecker_signal, logic_cell, logic_neighbours,
     logic_output, noteleport_vetoed, parse_channels, peaceful_spawn_refused, placements, plan,
     porter_add_target, porter_cycle, porter_receive_tiered, porter_start_bonus, porter_tick,
-    receiver_output, receiver_ready, recipe_for, result_range, rising_edge, sensor_due,
-    sensor_front, sensor_sees, sensor_signal, sequencer_tick as run_sequencer_tick, spawn_at,
-    spawn_cycle, spend, start_cost, start_time, steps, syringe_capture, syringe_is_full,
+    probe_click, receiver_output, receiver_ready, recipe_for, result_range, rising_edge,
+    sensor_due, sensor_front, sensor_sees, sensor_signal, sequencer_tick as run_sequencer_tick,
+    spawn_at, spawn_cycle, spend, start_cost, start_time, steps, syringe_capture, syringe_is_full,
     syringe_percent, timer_signal, timer_tick as run_timer_tick, transmitter_update, wire_forward,
     wire_loop_allows, wire_output, wire_source,
 };
@@ -267,6 +267,14 @@ const SYRINGE: &str = "rftoolsutility:syringe";
 const SYRINGE_COMPONENT: &str = "rftoolsutility:syringe_data";
 const KEY_SYRINGE_MOB: &str = "mob";
 const KEY_SYRINGE_LEVEL: &str = "level";
+
+/// `TeleporterModule.TELEPORT_PROBE` (slice 44): the receiver-list probe item.
+const PROBE: &str = "rftoolsutility:teleport_probe";
+/// The `{dim, pos, status}` component a probe click writes. Upstream's probe
+/// carries no component (its list is a GUI over a server registry this port
+/// does not have); this is the GUI-less snapshot of one probed transmitter.
+const PROBE_COMPONENT: &str = "rftoolsutility:probe_data";
+const KEY_PROBE_STATUS: &str = "status";
 
 /// A porter stack a use still owes its hand: a player-inventory write made inside the click's
 /// own transaction is undone when that transaction ends (measured at this pin, slice 2), so the
@@ -4798,6 +4806,135 @@ impl ItemPart for SyringePart {
 }
 
 // ---------------------------------------------------------------------------
+// The teleport probe (slice 44): one dialed transmitter's destination and
+// readiness, snapshot onto the probe item
+// ---------------------------------------------------------------------------
+
+/// The probe state out of its `probe_data` compound: the destination rides
+/// the porter's `{dim, pos}` pair, the readiness status its own key. A body
+/// with a destination but no readable status keeps the destination and no
+/// status (a doctored stack; the click always writes both together).
+fn probe_of(body: &Compound) -> ProbeData {
+    let destination = porter_dest_of(body);
+    let status = match read_text(body, KEY_PROBE_STATUS).as_deref() {
+        Some("ok") => Some(AnalyzerStatus::Ok),
+        Some("warn") => Some(AnalyzerStatus::Warn),
+        Some("unknown") => Some(AnalyzerStatus::Unknown),
+        _ => None,
+    };
+    ProbeData {
+        destination,
+        status,
+    }
+}
+
+/// The probe state a stack carries, or `None` when it has no `probe_data`
+/// component (a fresh probe).
+fn probe_data_of(stack: &ItemStack) -> Option<ProbeData> {
+    let patch = stack.components().map(|components| components.as_nbt())?;
+    match tag(patch, PROBE_COMPONENT) {
+        Some(Tag::Compound(body)) => Some(probe_of(body)),
+        _ => None,
+    }
+}
+
+/// The `probe_data` compound `data` writes (empty for a fresh probe).
+fn probe_body(data: &ProbeData) -> Compound {
+    let mut body = Compound::new();
+    if let Some(destination) = &data.destination {
+        write_text(&mut body, KEY_PORTER_DIM, &destination.dimension);
+        write_pos(&mut body, KEY_PORTER_POS, destination.pos);
+    }
+    if let Some(status) = data.status {
+        write_text(&mut body, KEY_PROBE_STATUS, status.as_str());
+    }
+    body
+}
+
+/// Write `data` onto `stack` as the `probe_data` component patch.
+fn write_probe(stack: &mut ItemStack, data: &ProbeData) {
+    let mut patch = Compound::new();
+    put(&mut patch, PROBE_COMPONENT, Tag::Compound(probe_body(data)));
+    let _ = stack.apply_components(&patch);
+}
+
+/// The probe's harness readout: the probed destination (or `none`) and the
+/// readiness snapshot (or `none` before any successful click), as one line.
+fn probe_readout(data: Option<&ProbeData>, nonce: Option<&str>) -> String {
+    let (dest, status) = match data {
+        Some(data) => (
+            data.destination.as_ref().map_or_else(
+                || "none".to_owned(),
+                |d| format!("{}@{:?}", d.dimension, d.pos),
+            ),
+            data.status
+                .map_or("none", AnalyzerStatus::as_str)
+                .to_owned(),
+        ),
+        None => ("none".to_owned(), "none".to_owned()),
+    };
+    let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+    format!("/rftoolsutility: probe dest={dest} status={status}{suffix}")
+}
+
+/// The teleport probe's ItemPart (`TeleportProbeItem`). Upstream's `use`
+/// opens the receiver-list GUI on the client (`GuiTeleportProbe`, fed by
+/// `PacketGetAllReceivers` from the destination registry this port does not
+/// have); the server side is a no-op. This port's GUI-less shape (the
+/// brief's slice-44 gate): a click **on a dialed matter transmitter**
+/// snapshots its stored destination and that destination's readiness
+/// (`check_receiver_status`, the analyzer's own check) onto the probe,
+/// through the deferred hand queue (a write inside the click's own
+/// transaction is undone — the slice-2/41 finding). An undialed transmitter
+/// and any other block are inert: no write, the prior probe kept. The
+/// receiver-list GUI and its force-teleport double-click are not ported
+/// (recorded gap in the slice-44 notes).
+struct ProbePart;
+
+#[mod_api::horizon_part]
+impl ItemPart for ProbePart {
+    fn use_on(&self, host: HostSide, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else {
+            return None;
+        };
+        let player = host.player(event.player)?;
+        let Some(level) = player.level(&*host) else {
+            return Some(InteractionResult::Pass);
+        };
+        let entity = transmitter_at(&*host, level, event.pos);
+        let is_transmitter = entity.is_some();
+        let destination = entity
+            .and_then(|entity| entity.data(&*host))
+            .and_then(|data| {
+                match (
+                    read_text(&data, KEY_DIAL_DIM),
+                    read_pos(&data, KEY_DIAL_POS),
+                ) {
+                    (Some(dimension), Some(pos)) => Some(Destination { dimension, pos }),
+                    _ => None,
+                }
+            });
+        let status = destination
+            .as_ref()
+            .map_or(AnalyzerStatus::Unknown, |dest| {
+                check_receiver_status(host, &dest.dimension, dest.pos)
+            });
+        let mut data = probe_data_of(event.stack).unwrap_or_default();
+        let probed = probe_click(&mut data, is_transmitter, destination.as_ref(), status);
+        if probed {
+            let mut next = event.stack.clone();
+            write_probe(&mut next, &data);
+            queue_porter_stack(host, player, event.hand, event.stack.clone(), next);
+        }
+        Some(if probed {
+            InteractionResult::Success
+        } else {
+            InteractionResult::Pass
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Reading the world
 // ---------------------------------------------------------------------------
 
@@ -5870,6 +6007,11 @@ impl Hooks for Mod {
         // entity interactions.
         let syringe_item = r.item_key(SYRINGE);
         r.item_part(syringe_item, SyringePart);
+        // Slice 44: the teleport probe — its probed destination/readiness
+        // snapshot rides in the `probe_data` component (declared below),
+        // written by its ItemPart's use on a dialed transmitter.
+        let probe_item = r.item_key(PROBE);
+        r.item_part(probe_item, ProbePart);
         // The carried regeneration-module recipe names this serializer; registering it as a data
         // kind (not a grid recipe) is what lets the game load the jar's file at all.
         r.register_crafting_recipe_serializer("rftoolsutility:syringe", SyringeRecipeKind);
@@ -5881,6 +6023,9 @@ impl Hooks for Mod {
         event.types.push(PORTER_COMPONENT.to_owned());
         // Slice 43: the syringe's `{mob, level}` (`SpawnerModule.ITEM_SYRINGE_DATA`).
         event.types.push(SYRINGE_COMPONENT.to_owned());
+        // Slice 44: the probe's `{dim, pos, status}` snapshot (no upstream
+        // counterpart component — the GUI-less storage, see ProbePart).
+        event.types.push(PROBE_COMPONENT.to_owned());
     }
 
     /// `UseItemOnBlockEvent` at the block phase: the tank's container click, taken before the
@@ -6345,6 +6490,10 @@ impl Hooks for Mod {
         event
             .commands
             .push(Command::new("rftoolsutility syringe [nonce:word]"));
+        // Slice 44: the probe readout (held item, like `syringe`/`porter`).
+        event
+            .commands
+            .push(Command::new("rftoolsutility probe [nonce:word]"));
         // Slice 10: the passive destination analyzer's readout (upstream's checks are GUI/beam).
         event.commands.push(Command::new(
             "rftoolsutility analyzer <pos:block_pos> [nonce:word]",
@@ -6509,6 +6658,7 @@ impl Hooks for Mod {
                     | "porter-set"
                     | "porter-cycle"
                     | "syringe"
+                    | "probe"
                     | "analyzer"
                     | "sensor"
                     | "sensor-set"
@@ -6559,6 +6709,28 @@ impl Hooks for Mod {
                     cost("minecraft:blaze")
                 ),
             );
+            return Flow::Cancel;
+        }
+        // `probe` names the held item, like `syringe`: it answers before the `<pos>` gate
+        // with the held probe's snapshot destination/readiness (slice 44).
+        if literals.as_slice() == ["rftoolsutility", "probe"] {
+            let nonce = match invocation.argument("nonce") {
+                Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+                _ => None,
+            };
+            let CommandSource::Player { player, .. } = event.source else {
+                feedback(host, "No teleport probe in hand.");
+                return Flow::Cancel;
+            };
+            let held = host
+                .living(player.entity())
+                .and_then(|living| living.hand_item(&*host, Hand::Main));
+            match held {
+                Some(held) if held.item().id(&*host) == PROBE => {
+                    feedback(host, &probe_readout(probe_data_of(&held).as_ref(), nonce));
+                }
+                _ => feedback(host, "No teleport probe in hand."),
+            }
             return Flow::Cancel;
         }
         // `syringe` names the held item, like `porter`: it answers before the `<pos>` gate
@@ -9096,6 +9268,38 @@ mod tests {
             syringe_readout(None, None),
             "/rftoolsutility: syringe mob=none level=0 percent=0",
             "an absent component is the fresh syringe"
+        );
+    }
+
+    // -- slice 44: the probe's component and readout ----------------------------
+
+    #[test]
+    fn a_probe_round_trips_through_its_component_compound() {
+        let probed = ProbeData {
+            destination: Some(Destination {
+                dimension: "minecraft:the_end".to_owned(),
+                pos: [203, 101, 12],
+            }),
+            status: Some(AnalyzerStatus::Ok),
+        };
+        assert_eq!(probe_of(&probe_body(&probed)), probed);
+        // The fresh probe writes an empty body and reads back fresh.
+        assert_eq!(probe_body(&ProbeData::default()), Compound::new());
+        assert_eq!(probe_of(&Compound::new()), ProbeData::default());
+        // A warn snapshot round-trips its readiness verbatim.
+        let warned = ProbeData {
+            status: Some(AnalyzerStatus::Warn),
+            ..probed.clone()
+        };
+        assert_eq!(probe_of(&probe_body(&warned)), warned);
+        assert_eq!(
+            probe_readout(Some(&probed), Some("3")),
+            "/rftoolsutility: probe dest=minecraft:the_end@[203, 101, 12] status=ok nonce=3"
+        );
+        assert_eq!(
+            probe_readout(None, None),
+            "/rftoolsutility: probe dest=none status=none",
+            "an absent component is the fresh probe"
         );
     }
 
