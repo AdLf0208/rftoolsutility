@@ -1,26 +1,25 @@
-# RFTools Utility for Horizon — slices 1–24: the tank, the crafter tiers, the spawner, the matter beamer, the teleporter family, the sensor, the sequencer, the timer, the counter, the analog, the logic gate, the inventory checker, the redstone transmitter/receiver, the wire and the environmental controller
+# RFTools Utility for Horizon — slices 1–65: the tank, the crafter tiers, the spawner, the matter beamer, the teleporter family, the logic blocks, the environmental controller, the screen family, the channel writer, the button module's channel click and the redstone module's block monitor
 
 A clean-room rewrite of [RFTools Utility](https://github.com/McJtyMods/RFToolsUtility)
 1.21-7.0.13 for [Horizon](https://github.com/horizon-rust/horizon) (Minecraft
 Java 26.3). MIT; the original copyright notice travels with the port (see
 [`LICENSE`](LICENSE) and [`LICENSE-NOTICE.md`](LICENSE-NOTICE.md)).
 
-**Status: slices 1–24, the tank, the crafter tiers, the spawner's matter gate, the matter
-beamer, the matter transmitter / receiver / booster, the destination analyzer, the sensor,
-the sequencer, the timer, the counter, the analog, the logic gate, the inventory checker, the
-redstone transmitter / receiver, the wire and the environmental controller (eight modules, seven distinct potion ids).**
-One flat SDK package (`rftoolsutility.hmod`, mod API 0.2) carries the blocks, the items, the
-models and textures, and the behaviour — see [`notes.md`](notes.md) § "Slice 27 — the poison module", § "Slice 26 — the water breathing module", § "Slice 25 — the luck module", § "Slice 24 — the night vision module", § "Slice 23 — the speed module", § "Slice 22 — distinct-id potion modules", § "Slice 21 — the second environmental module", § "Slice 20 — the environmental controller", § "Slice 19 — the wire", § "Slice 18 — the redstone transmitter/receiver", § "Slice 17 — the inventory checker",
-§ "Slice 16 — the logic gate",
-§ "Slice 15 — the analog",
-§ "Slice 14 — the counter",
-§ "Slice 13 — the timer",
-§ "Slice 12 — the sequencer",
-§ "Slice 11 — the sensor",
-§ "Slice 10 — the destination analyzer", § "Slice 9 — the teleporter family",
-§ "Slice 8 — the matter beamer", § "Slice 7 — the spawner's matter gate", § "Slice 6 — the tick's own dimension",
-§ "Slice 5 — the crafter tiers", § "Slice 4 — the spawner", § "Slice 3 — the crafter" and
-§ "Slice 2 — the tank's contents travel with its item".
+**Status: slices 1–65, the latest being the redstone module's block-monitor mode
+(`RedstoneScreenModule.getData` with `channel == -1`: the module reads the signal of the
+block beside its target on its configured side, through the pin's `LevelRef::signal`) on
+top of the button module's channel click (the last arm of
+`RedstoneChannelBlock.useItemOn`: the held button module's own `MODULE_BUTTON_DATA` takes a
+block's channel, or sets the block from it) and the channel writer (the
+`redstone_information` item and the channel click on the redstone receiver/transmitter), the
+screen family's modules
+(the screen, its controller and hitblock, the tablet/link items, and the text, redstone, clock,
+counter, energy, fluid, inventory and machine-information modules with their plus variants), the
+tank, the crafter tiers, the spawner, the matter beamer, the teleporter family, the logic blocks
+and the environmental controller.** One flat SDK package (`rftoolsutility.hmod`, mod API 0.2) carries
+the blocks, the items, the models and textures, and the behaviour. The full per-slice record is
+[`notes.md`](notes.md) - each `## Slice N` section is that slice's evidence, and the newest one is
+the current state.
 
 ## What works
 
@@ -168,6 +167,22 @@ models and textures, and the behaviour — see [`notes.md`](notes.md) § "Slice 
    a fresh id), and `/rftoolsutility redstone <pos> [nonce]` prints the parsed channel, power,
    table value, output, lamp and game time — so a leg can prove a lamp beside a receiver on the
    fed channel lights while one on another channel stays dark, across a relaunch.
+- `rftoolsutility:redstone_information` and the **channel click** on those two blocks - the
+   writer half of the channel family. Right-clicking a receiver or transmitter with the
+   information item adds the block's channel to the item's channel set (`Added channel N!`, or
+   `Channel N was already added!`; an unset block answers `Block has no channel yet!`). With a
+   channel block item the click copies the block's channel onto the item, and a sneaking click
+   sets the block from the item - either side allocating a fresh id from the world table when it
+   is unset. The channel rides the block item as `rftoolsutility:redstonechannel_data` on break
+   and place (`applyImplicitComponents`/`collectImplicitComponents`). With the **button module**
+   the same click moves the channel through the module's own
+   `rftoolsutility:module_button_data` (`ButtonScreenModule`): a plain click copies the block's
+   channel onto the module, a sneaking click sets the block from it, and the channel the module
+   then presses on a screen is the copied one (`/rftoolsutility screen-button-held` is that
+   GUI-less insert-and-press). `/rftoolsutility
+   channel-item [nonce]` reads the held item's channel set and channel (and, for the button
+   module, its own module channel, toggle and label). The information item's
+   own GUI (and the tablet redstone GUI) is not ported: `blocked(no-information-oracle)`.
 - `rftoolsutility:environmental_controller`, `rftoolsutility:regeneration_module`,
    `rftoolsutility:regenerationplus_module`, `rftoolsutility:haste_module` and
    `rftoolsutility:speed_module`, `rftoolsutility:nightvision_module`,
@@ -234,7 +249,11 @@ models and textures, and the behaviour — see [`notes.md`](notes.md) § "Slice 
    The redstone pair's commands are `/rftoolsutility redstone <pos> [nonce]` and
    `redstone-set <pos> <channel> <analog> <facing>`; the readout prints `channel=… power=…
    prev=… value=… output=… changed=… lamp=… facing=… time=…` (`changed`/`time` are game-time
-   stamps, `output` is the exact strength the redstone hook reports).
+   stamps, `output` is the exact strength the redstone hook reports). The channel family's item
+   readout is `/rftoolsutility channel-item [nonce]`: the held item's id, its information
+   channel set and its channel component, e.g. `Channel item
+   rftoolsutility:redstone_information: channels=[5] channel=- nonce=…` (a button module adds
+   its own `module=<n|-> toggle=<true|false> line="…"`).
 
    The wire's commands are `/rftoolsutility wire <pos> [nonce]` and `wire-set <pos> <facing>`; its
    readout prints `input=… power=… output=… changed=… forward=… lamp=… facing=… time=…` (`changed`
@@ -252,10 +271,48 @@ models and textures, and the behaviour — see [`notes.md`](notes.md) § "Slice 
    `minecraft:regeneration@2,minecraft:haste@0` with all three modules installed (`none` when
    the player has no effect).
 
+   The screen family's commands are `/rftoolsutility screen <pos> [nonce]`,
+   `screen-set <pos> <slot> <kind> <text>`, `screen-redstone <pos> <slot> <channel> <analog>`,
+   `screen-redstone-monitor <pos> <slot> <target> <side> <analog>`,
+   `screen-counter <pos> <slot> <target> <line>`,
+   `screen-counterplus <pos> <slot> <target> <line>`,
+   `screen-energy <pos> <slot> <target> <line> <side>`,
+   `screen-energyplus <pos> <slot> <target> <line> <side>`,
+   `screen-fluid <pos> <slot> <target> <line>`,
+   `screen-fluidplus <pos> <slot> <target> <line>`,
+   `screen-inventory <pos> <slot> <target> <s1> <s2> <s3> <s4>`,
+   `screen-inventoryplus <pos> <slot> <target> <s1> <s2> <s3> <s4>`,
+   `screen-machineinfo <pos> <slot> <target> <line> <tag>`,
+   `screen-button <pos> <slot> <channel> <toggle> <line>`,
+   `screen-controller <pos> [nonce]`, `screen-link <pos> <screen>`, `hitblock <pos>`,
+   `hitblock-link <pos> <screen>`, `tablet [nonce]` and `tablet-link <screen>`. The screen
+   readout prints each module parsed: a text module's line, a redstone module's channel value
+   and text (with `channel=-1` it is the block monitor: the target, the side, the active flag
+   and the exact signal the block beside the target puts out toward that side), a clock module's `time=HH:MM` resolved from the level clock (the time of day
+   `/time set` moves), a counter module's target, active flag and count read from the
+   referenced Counter block, an energy module's target, face, active flag and amount/capacity
+   read through the pin's `ENERGY` capability (its plus variant, `screen-energyplus`, stays
+   active at any distance and is charged five times, as `ScreenTileEntity` charges a plus
+   module), a fluid module's target, active flag and
+   amount/capacity read through the pin's `FLUIDS` capability (its plus variant,
+   `screen-fluidplus`, is likewise always active and charged five times), an inventory module's target,
+   active flag, slot count and four configured stacks read through the pin's `ITEMS`
+   capability (its plus variant, `screen-inventoryplus`, is likewise always active and charged
+   five times), a machine information module's target, active flag, selected tag, tag value,
+   energy, capacity and charge progress read through the pin's `ENERGY` capability, a button
+   module's channel, toggle mode, held state and channel value (its press writes the same
+   world-saved channel table the redstone pair reads), with the
+   controller's 20-tick power pass and the hitblock's forwarded hit beside them.
+
 ## What does not (yet)
 
-The dialing device, destination GUI, screens and their 30 modules, the rest of the logic
-blocks (the sensor, sequencer, timer, counter, analog, logic gate, inventory checker, redstone transmitter/receiver and wire are ported), the other 21 environmental modules, the controller's GUI, the tank's GUI and filter slot, the
+The dialing device, destination GUI, the screens' remaining modules (the screen, its controller
+and hitblock, the tablet/link items and the text, redstone, clock, counter, energy, fluid
+(with its plus variant), inventory (with its plus variant), machine information and button
+modules are ported), the
+rest of the logic blocks (the sensor, sequencer, timer, counter, analog, logic gate, inventory
+checker, redstone transmitter/receiver and wire are ported), the other 21 environmental
+modules, the controller's GUI, the tank's GUI and filter slot, the
 fluid quad inside its window, the crafter's GUI, the spawner's GUI, the syringe that sets the
 mob, six-way facing, the item tooltips, the wrench item (a command links the beamer instead),
 the infusing power discount and the analyzer's vanilla redstone output (the artefact has none —
@@ -267,17 +324,21 @@ the reason for each, is in
 
 ## Building and checking
 
+Builds are hosted (Tier G primary): the GitHub Actions workflow on
+`test/github-actions-rftoolsutility` runs fmt/clippy/unit tests, the package build
+twice (byte-identical), `cargo horizon-mod check` and `fits` against the pin, and the
+full e2e with the inverted SELFTEST.
+
 ```sh
-ports/tools/build-slot.sh run --job W1-rftoolsutility --port ports/rftoolsutility \
-    --step build -- bash -c 'rm -f Cargo.lock && CARGO_INCREMENTAL=0 cargo horizon-mod build'
-ports/tools/build-slot.sh run --job W1-rftoolsutility --port ports/rftoolsutility \
-    --step check -- bash -c 'cargo horizon-mod check rftoolsutility.hmod &&
-        cargo horizon-mod fits rftoolsutility.hmod --build 0a875da'
+ports/tools/gh-slice.sh prepare  rftoolsutility
+ports/tools/gh-slice.sh dispatch rftoolsutility
+ports/tools/gh-slice.sh watch-bg rftoolsutility <run-id>
+ports/tools/gh-slice.sh await    rftoolsutility <run-id>
+ports/tools/gh-slice.sh mirror   rftoolsutility <run-id>   # logs + the delivered .hmod
 ```
 
-The in-game scenario (`tools/e2e.sh`) needs a game built with this package by the
-launcher: `ports/tools/launcher-game.sh build rftoolsutility` compiles the mod
-into the Nightly at the pinned commit and exports `GAME=`/`CTL=` for the leg.
+The in-game scenario (`tools/e2e.sh`, and the focused `tools/e2e-probe.sh`) runs
+inside that hosted workflow; no local cargo/build/test runs on the dev host.
 
 See [`notes.md`](notes.md) for the hooks, the numbers and their sources, and
 [`FINDINGS.md`](FINDINGS.md) for the upstream analysis.
