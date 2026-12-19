@@ -1,0 +1,18 @@
+{
+  "category": "misc",
+  "key": {
+    "A": "rftoolsbase:machine_base",
+    "G": "#c:glass_blocks",
+    "i": "#c:ingots/iron"
+  },
+  "pattern": [
+    "GGG",
+    "GAG",
+    "iii"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rftoolsutility:screen"
+  },
+  "type": "minecraft:crafting_shaped"
+}

@@ -31,8 +31,8 @@
 export LC_ALL=C
 [ -z "${RFU_DEBUG:-}" ] || set -x
 
-CLONE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite
-PORT=$CLONE/ports/rftoolsutility
+CLONE=${CLONE:-$PWD}
+PORT=${PORT:-$CLONE}
 CTL=${CTL:-}
 GAME=${GAME:-}
 RES=${RES:-${HORIZON_RES:-/home/adlf/Desktop/horizon/.local/horizon-client/26.3}}
@@ -46,7 +46,7 @@ WORLD=RFToolsUtilityE2E8
 X0=200
 
 [ -x "$CTL" ] || { echo "missing horizon-ctl: $CTL" >&2; exit 1; }
-[ -n "$CTL" ] || { echo "set CTL= to this pin's horizon-ctl (launcher-game.sh env)" >&2; exit 1; }
+[ -n "$CTL" ] || { echo "set CTL= to this pin's horizon-ctl (hosted workflow env (gh-slice.sh))" >&2; exit 1; }
 [ -n "$GAME" ] || { echo "set GAME= to a game built with this package" >&2; exit 1; }
 if [ "$CONTROL" = 1 ]; then
     [ -n "${CONTROL_GAME:-}" ] || { echo "set CONTROL_GAME= to the unmodded Nightly" >&2; exit 1; }

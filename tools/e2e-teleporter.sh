@@ -4,9 +4,9 @@
 export LC_ALL=C
 [ -z "${RFU_DEBUG:-}" ] || set -x
 
-CLONE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite
-PORT=$CLONE/ports/rftoolsutility
-# Both binaries come from the campaign pin (0a875da): GAME from `launcher-game.sh build`,
+CLONE=${CLONE:-$PWD}
+PORT=${PORT:-$CLONE}
+# Both binaries come from the campaign pin (0a875da): GAME from `gh-slice.sh prepare (hosted)`,
 # CTL from the same export.
 CTL=${CTL:-}
 GAME=${GAME:-}   # a launcher-built game carrying this package (see the header)
@@ -39,7 +39,7 @@ ZC2=16  # slice 6: the two-dimension phase's crafter twins (the arena floor runs
 ZS2=18  # ... its spawner twins, facing south so the spawn point is z=19
 
 [ -x "$CTL" ] || { echo "missing horizon-ctl: $CTL" >&2; exit 1; }
-[ -n "$CTL" ] || { echo "set CTL= to the horizon-ctl of this pin (launcher-game.sh env)" >&2; exit 1; }
+[ -n "$CTL" ] || { echo "set CTL= to the horizon-ctl of this pin (hosted workflow env (gh-slice.sh))" >&2; exit 1; }
 [ -n "$GAME" ] || { echo "set GAME= to a game built with this package: horizon-launcher native-build $PORT --instance <i> --trust-native-code" >&2; exit 1; }
 if [ "$CONTROL" = 1 ]; then
     [ -n "${CONTROL_GAME:-}" ] || { echo "set CONTROL_GAME= to the unmodded Nightly game" >&2; exit 1; }

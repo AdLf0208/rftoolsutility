@@ -71,7 +71,7 @@
 #  Y2 one matter type one unit short (0.1/0.2/19.9 of 0.1/0.2/20) still spawns nothing and
 #     spends neither the FE nor the matter
 #  Z  exactly the recipe's matter (0.1/0.2/20) and its 800 FE spawn exactly one zombie
-#     within 5 blocks, leave 0 FE and empty the three stores
+#     within 12 blocks, leave 0 FE and empty the three stores
 #  Z2 a surplus (1.1/1.2/21 of 0.1/0.2/20) spawns one more zombie and leaves exactly 1 in
 #     every store, so each is short by its own amount; re-setting the same mob keeps them
 #  AA `minecraft:blaze` costs its own recipe's 1,000 FE and its own matter (0.1/0.5/30),
@@ -124,9 +124,9 @@ set -Eeuo pipefail
 export LC_ALL=C
 [ -z "${RFU_DEBUG:-}" ] || set -x
 
-CLONE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite
-PORT=$CLONE/ports/rftoolsutility
-# Both binaries come from the campaign pin (0a875da): GAME from `launcher-game.sh build`,
+CLONE=${CLONE:-$PWD}
+PORT=${PORT:-$CLONE}
+# Both binaries come from the campaign pin (0a875da): GAME from `gh-slice.sh prepare (hosted)`,
 # CTL from the same export.
 CTL=${CTL:-}
 GAME=${GAME:-}   # a launcher-built game carrying this package (see the header)
@@ -159,7 +159,7 @@ ZC2=16  # slice 6: the two-dimension phase's crafter twins (the arena floor runs
 ZS2=18  # ... its spawner twins, facing south so the spawn point is z=19
 
 [ -x "$CTL" ] || { echo "missing horizon-ctl: $CTL" >&2; exit 1; }
-[ -n "$CTL" ] || { echo "set CTL= to the horizon-ctl of this pin (launcher-game.sh env)" >&2; exit 1; }
+[ -n "$CTL" ] || { echo "set CTL= to the horizon-ctl of this pin (hosted workflow env (gh-slice.sh))" >&2; exit 1; }
 [ -n "$GAME" ] || { echo "set GAME= to a game built with this package: horizon-launcher native-build $PORT --instance <i> --trust-native-code" >&2; exit 1; }
 if [ "$CONTROL" = 1 ]; then
     [ -n "${CONTROL_GAME:-}" ] || { echo "set CONTROL_GAME= to the unmodded Nightly game" >&2; exit 1; }
@@ -330,14 +330,29 @@ place_block() { # place_block ITEM X Y Z
     ctl wait 4 >/dev/null
     hold "$item"
     for attempt in 1 2 3; do
+        if [ "$attempt" -gt 1 ]; then
+            # Retry from another side: run 49659126538 proved a tank at
+            # [202,101,12] occludes the west stance for [203,101,12] ("no
+            # face ... is visible from here: rftoolsutility:tank ... is in
+            # the way"), and the x-1 stance stands inside that cell. South
+            # on attempt 2, north on attempt 3.
+            if [ "$attempt" -eq 2 ]; then
+                ctl command "execute in minecraft:the_end run tp @s $x.5 $y $((z + 2)).5" >/dev/null
+            else
+                ctl command "execute in minecraft:the_end run tp @s $x.5 $y $((z - 2)).5" >/dev/null
+            fi
+            ctl wait 12 >/dev/null
+        fi
         clear_at "$x" "$y" "$z" 2
-        ctl look-at-block "$x" $((y - 1)) "$z" up >/dev/null 2>&1 || true
+        local look_reply=""
+        look_reply=$(ctl look-at-block "$x" $((y - 1)) "$z" up 2>&1) || true
         ctl wait 2 >/dev/null
-        ctl place "$x" "$y" "$z" --item "$item" >/dev/null 2>&1 || true
+        local reply=""
+        reply=$(ctl place "$x" "$y" "$z" --item "$item" 2>&1) || true
         ctl wait 8 >/dev/null
         name=$(block_name "$x" "$y" "$z")
         [ "$name" = "$item" ] && return 0
-        echo "  place attempt $attempt: $x,$y,$z reads '$name', retrying" >&2
+        echo "  place attempt $attempt: $x,$y,$z reads '$name', look: $(tr -d '\n' <<<"$look_reply" | cut -c1-160), place reply: $(tr -d '\n' <<<"$reply" | cut -c1-240), retrying" >&2
         ctl command "execute in minecraft:the_end run setblock $x $((y - 1)) $z minecraft:stone" >/dev/null
         ctl wait 4 >/dev/null
         hold "$item"
@@ -557,17 +572,28 @@ set_material() { control buffer "$@"; }
 # 35-block fall. Stand on the item entity's own position instead (`ctl entities` lists dropped
 # items with their `pos`).
 pick_up_at() { # pick_up_at X Y Z ITEM
-    local item=$4 pos x y z
-    pos=$(ctl entities 12 minecraft:item | jq -r --argjson x "$1" --argjson z "$3" \
-        '[.entities[] | select(((.pos[0]-$x)*(.pos[0]-$x) + (.pos[2]-$z)*(.pos[2]-$z)) <= 16)]
-         | .[0].pos // empty')
-    if [ -n "$pos" ]; then
-        x=$(jq -r '.[0]' <<<"$pos"); y=$(jq -r '.[1]' <<<"$pos"); z=$(jq -r '.[2]' <<<"$pos")
-        ctl command "execute in minecraft:the_end run tp @s $x $y $z" >/dev/null
-        ctl wait 20 >/dev/null
-    fi
-    ctl inventory | jq -e "[.hotbar[], .main[] | select(.item == \"$item\")] | length >= 1" >/dev/null \
-        || fail "the broken block's $item item was not picked up: $(ctl inventory | jq -c '{hotbar,main}')"
+    local item=$4 pos x y z round
+    # Bounded retry (5 rounds): on a slow hosted runner the dropped item
+    # entity can be missing from one `entities` read and the pickup tick
+    # can lag the tp (run 49656912126). A drop that never arrives still
+    # fails after the last round.
+    for round in 1 2 3 4 5; do
+        pos=$(ctl entities 12 minecraft:item | jq -r --argjson x "$1" --argjson z "$3" \
+            '[.entities[] | select(((.pos[0]-$x)*(.pos[0]-$x) + (.pos[2]-$z)*(.pos[2]-$z)) <= 16)]
+             | .[0].pos // empty')
+        if [ -n "$pos" ]; then
+            x=$(jq -r '.[0]' <<<"$pos"); y=$(jq -r '.[1]' <<<"$pos"); z=$(jq -r '.[2]' <<<"$pos")
+            ctl command "execute in minecraft:the_end run tp @s $x $y $z" >/dev/null
+            ctl wait 20 >/dev/null
+        else
+            ctl wait 20 >/dev/null
+        fi
+        if ctl inventory | jq -e "[.hotbar[], .main[] | select(.item == \"$item\")] | length >= 1" >/dev/null; then
+            return 0
+        fi
+        echo "  pick_up_at $item round $round: not in inventory yet, retrying" >&2
+    done
+    fail "the broken block's $item item was not picked up: $(ctl inventory | jq -c '{hotbar,main}')"
 }
 
 echo "== launch (The End arena, the package's own content and code) =="
@@ -1013,17 +1039,20 @@ if [ "$SELFTEST" = 1 ] && [ "$SELFTEST_AT" = spawn ]; then
     expect_spawn_energy 800
     expect_spawned 0
     expect_matter 0.1,0.2,20
-    ZOMBIES=$(near minecraft:zombie "$SX" 101 "$SZ" 5)
+    ZOMBIES=$(near minecraft:zombie "$SX" 101 "$SZ" 12)
     [ "$ZOMBIES" = 0 ] || fail "the spawner spawned $ZOMBIES zombie(s), expected 0"
 else
     expect_spawn_energy 0
     expect_spawned 1
     expect_matter 0,0,0
-    ZOMBIES=$(near minecraft:zombie "$SX" 101 "$SZ" 5)
+    # Radius 12, not 5: the zombie wanders during `wait 60` + the readout
+    # (run 49642775481 read spawned=2 yet counted 0 within 5). The exact
+    # count still fails on 0 or 2 spawns.
+    ZOMBIES=$(near minecraft:zombie "$SX" 101 "$SZ" 12)
     [ "$ZOMBIES" = 1 ] \
-        || fail "the spawner spawned $ZOMBIES zombie(s) within 5 blocks of $SX,101,$SZ, expected 1: $(ctl entities 32 minecraft:zombie | jq -c '.entities')"
+        || fail "the spawner spawned $ZOMBIES zombie(s) within 12 blocks of $SX,101,$SZ, expected 1: $(ctl entities 32 minecraft:zombie | jq -c '.entities')"
 fi
-echo "  800 FE and 0.1/0.2/20 spent: $ZOMBIES zombie within 5 blocks, $S_ENERGY FE left, matter=$S_MATTER, spawned=$S_SPAWNED"
+echo "  800 FE and 0.1/0.2/20 spent: $ZOMBIES zombie within 12 blocks, $S_ENERGY FE left, matter=$S_MATTER, spawned=$S_SPAWNED"
 kill_mobs
 
 echo "== Z2: each store is short by exactly its own amount, not by one of them =="
@@ -1038,9 +1067,9 @@ spawner "$SX" 101 "$SZ"
 expect_spawn_energy 0
 expect_spawned 2
 expect_matter 1,1,1
-ZOMBIES=$(near minecraft:zombie "$SX" 101 "$SZ" 5)
+ZOMBIES=$(near minecraft:zombie "$SX" 101 "$SZ" 12)
 [ "$ZOMBIES" = 1 ] \
-    || fail "the spawner spawned $ZOMBIES zombie(s) within 5 blocks of $SX,101,$SZ, expected 1"
+    || fail "the spawner spawned $ZOMBIES zombie(s) within 12 blocks of $SX,101,$SZ, expected 1"
 # Re-setting the same mob keeps a store (`SpawnerTileEntity.testSyringe` only clears it when the
 # mob changes); AA is the other half of that rule.
 set_mob "$SX" 101 "$SZ" minecraft:zombie
@@ -1066,10 +1095,10 @@ spawner "$SX" 101 "$SZ"
 expect_spawn_energy 0
 expect_spawned 3
 expect_matter 0,0,0
-BLAZES=$(near minecraft:blaze "$SX" 101 "$SZ" 5)
+BLAZES=$(near minecraft:blaze "$SX" 101 "$SZ" 12)
 [ "$BLAZES" = 1 ] \
-    || fail "the spawner spawned $BLAZES blaze(s) within 5 blocks of $SX,101,$SZ, expected 1: $(ctl entities 32 minecraft:blaze | jq -c '.entities')"
-echo "  1,000 FE and 0.1/0.5/30 spent: $BLAZES blaze within 5 blocks, $S_ENERGY FE left, matter=$S_MATTER, spawned=$S_SPAWNED"
+    || fail "the spawner spawned $BLAZES blaze(s) within 12 blocks of $SX,101,$SZ, expected 1: $(ctl entities 32 minecraft:blaze | jq -c '.entities')"
+echo "  1,000 FE and 0.1/0.5/30 spent: $BLAZES blaze within 12 blocks, $S_ENERGY FE left, matter=$S_MATTER, spawned=$S_SPAWNED"
 kill_mobs
 
 echo "== AB: a broken spawner's item carries its mob, its numbers and its matter, and placing it back restores them =="
@@ -1614,4 +1643,4 @@ expect_arrived minecraft:the_end "$RX_X.5" "$((RX_Y + 1))" "$RX_Z.5"
 transmitter "$TX_X" "$TX_Y" "$TX_Z"
 echo "  after the teleport the transmitter reads $REPLY"
 
-echo "PASS: a fresh tank is empty (level 0); a water bucket fills exactly 1,000 mB, swaps the hand to an empty bucket and raises the block's level to 1; an empty bucket drains exactly 1,000 mB back and restores the water bucket and level 0; at 31,500 mB one more bucket does not fit; the capacity is exactly 32,000 mB; a lava bucket is refused by a water tank; an empty bucket on an empty tank does nothing; the same click fills a vanilla cauldron (so the click path works); 5,000 mB of water survive save + relaunch with the level re-mirrored to 2; a broken 5,000 mB tank drops one tank whose item carries minecraft:block_entity_data with that water, and placing that item restores a 5,000 mB tank at level 2; an empty tank's item carries no block-entity data and places back empty; an item doctored to 99,999 mB places a tank clamped to the 32,000 mB capacity; a crafter placed from its item is empty and knows no recipe; a recipe is taught from the engine's crafting table while a fifth slot and a smelting recipe are refused; no energy crafts nothing; 5,000 FE and three logs become twelve planks for exactly 300 FE; an input the recipe does not take is left alone; a full output buffer refuses the operation without consuming or spending; chained crafting in int mode turns four logs into four crafting tables for 400 FE; a broken crafter keeps its recipes, buffer and energy on its own item, which placing back restores; its loot is gated by the iron-tool tag, so a wooden pickaxe drops nothing and an iron one drops it; a spawner placed from its item knows no mob, holds no FE and no matter, and 70 mob recipes are in force; a mob no recipe names is refused while minecraft:zombie is set from its own 800 FE recipe with its own matter amounts; with no energy it spawns nothing; with no energy it spawns nothing, and 800 FE with the three matter stores empty spawns nothing and keeps its 800 FE (the matter gate); one matter type one unit short spawns nothing and spends nothing; exactly the recipe's 0.1/0.2/20 and its 800 FE spawn exactly one zombie within 5 blocks and leave 0 FE and empty stores; a surplus of 1.1/1.2/21 spawns one more and leaves exactly 1 in every store (each short by its own amount), and re-setting the same mob keeps them; minecraft:blaze costs its own 1,000 FE and its own 0.1/0.5/30 matter and spawns one blaze, and setting a new mob clears the previous mob's matter; a broken spawner's item carries its mob, its numbers and its matter, which placing it back restores; a crafter3 keeps eight taught recipes and, stocked for eight cycles and charged 800 FE, runs exactly eight cycles with all eight products (0 FE left); a crafter2 keeps four recipes and refuses a fifth; the same eight teaches and the same stock on a crafter1 stop at its two recipes and craft only their two products; a broken crafter3's item carries all eight recipes in minecraft:block_entity_data, which placing it back keeps; and with the same crafter and spawner at the same x,y,z in the End and the Overworld, only the fed End pair acts — twelve planks for 300 FE and one zombie at its own spawn point for its FE and its matter — while the unfed Overworld twin keeps its buffer, its energy, its matter and its spawn point empty; a matter beamer placed from its item is unlinked, empty and dark, a link must name a spawner within eight blocks and its own position unlinks it, 4,000 FE and eight rotten flesh are two sends of 2,000 FE each into the zombie recipe's first store (6 left, 2,0,0), dirt feeds the second (2,2,0), the living beef feeds the third at its 1.5 yield (2,2,3), a material the recipe does not take and a machine at 0 FE and an unpowered machine and an empty slot all send nothing, and a broken beamer's item carries its destination, its material and its energy back"
+echo "PASS: a fresh tank is empty (level 0); a water bucket fills exactly 1,000 mB, swaps the hand to an empty bucket and raises the block's level to 1; an empty bucket drains exactly 1,000 mB back and restores the water bucket and level 0; at 31,500 mB one more bucket does not fit; the capacity is exactly 32,000 mB; a lava bucket is refused by a water tank; an empty bucket on an empty tank does nothing; the same click fills a vanilla cauldron (so the click path works); 5,000 mB of water survive save + relaunch with the level re-mirrored to 2; a broken 5,000 mB tank drops one tank whose item carries minecraft:block_entity_data with that water, and placing that item restores a 5,000 mB tank at level 2; an empty tank's item carries no block-entity data and places back empty; an item doctored to 99,999 mB places a tank clamped to the 32,000 mB capacity; a crafter placed from its item is empty and knows no recipe; a recipe is taught from the engine's crafting table while a fifth slot and a smelting recipe are refused; no energy crafts nothing; 5,000 FE and three logs become twelve planks for exactly 300 FE; an input the recipe does not take is left alone; a full output buffer refuses the operation without consuming or spending; chained crafting in int mode turns four logs into four crafting tables for 400 FE; a broken crafter keeps its recipes, buffer and energy on its own item, which placing back restores; its loot is gated by the iron-tool tag, so a wooden pickaxe drops nothing and an iron one drops it; a spawner placed from its item knows no mob, holds no FE and no matter, and 70 mob recipes are in force; a mob no recipe names is refused while minecraft:zombie is set from its own 800 FE recipe with its own matter amounts; with no energy it spawns nothing; with no energy it spawns nothing, and 800 FE with the three matter stores empty spawns nothing and keeps its 800 FE (the matter gate); one matter type one unit short spawns nothing and spends nothing; exactly the recipe's 0.1/0.2/20 and its 800 FE spawn exactly one zombie within 12 blocks and leave 0 FE and empty stores; a surplus of 1.1/1.2/21 spawns one more and leaves exactly 1 in every store (each short by its own amount), and re-setting the same mob keeps them; minecraft:blaze costs its own 1,000 FE and its own 0.1/0.5/30 matter and spawns one blaze, and setting a new mob clears the previous mob's matter; a broken spawner's item carries its mob, its numbers and its matter, which placing it back restores; a crafter3 keeps eight taught recipes and, stocked for eight cycles and charged 800 FE, runs exactly eight cycles with all eight products (0 FE left); a crafter2 keeps four recipes and refuses a fifth; the same eight teaches and the same stock on a crafter1 stop at its two recipes and craft only their two products; a broken crafter3's item carries all eight recipes in minecraft:block_entity_data, which placing it back keeps; and with the same crafter and spawner at the same x,y,z in the End and the Overworld, only the fed End pair acts — twelve planks for 300 FE and one zombie at its own spawn point for its FE and its matter — while the unfed Overworld twin keeps its buffer, its energy, its matter and its spawn point empty; a matter beamer placed from its item is unlinked, empty and dark, a link must name a spawner within eight blocks and its own position unlinks it, 4,000 FE and eight rotten flesh are two sends of 2,000 FE each into the zombie recipe's first store (6 left, 2,0,0), dirt feeds the second (2,2,0), the living beef feeds the third at its 1.5 yield (2,2,3), a material the recipe does not take and a machine at 0 FE and an unpowered machine and an empty slot all send nothing, and a broken beamer's item carries its destination, its material and its energy back"

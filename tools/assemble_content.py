@@ -474,6 +474,135 @@ CARRIED_ASSETS = [
     # uncraftable); the model is generated below in the jar's own shape and
     # the lang line is set from the GUI title (recorded adaptation).
     "assets/rftoolsutility/textures/item/teleportprobeitem.png",
+    # Slice 47: the screen block and its text module. The screen's cube model
+    # names rftoolsbase base textures (re-pointed below like the analyzer's);
+    # its horizfacing blockstate is carried as the analyzer's is (the
+    # iron-block template drops the states, recorded deviation).
+    "assets/rftoolsutility/blockstates/screen.json",
+    "assets/rftoolsutility/models/block/screen.json",
+    "assets/rftoolsutility/models/item/screen.json",
+    "assets/rftoolsutility/textures/block/screenframe_icon.png",
+    "data/rftoolsutility/advancement/recipes/misc/screen.json",
+    "data/rftoolsutility/recipe/screen.json",
+    "data/rftoolsutility/loot_table/blocks/screen.json",
+    "assets/rftoolsutility/models/item/text_module.json",
+    "assets/rftoolsutility/textures/item/modules/textmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/text_module.json",
+    "data/rftoolsutility/recipe/text_module.json",
+    # Slice 48: the screen controller block (its cube names the same
+    # rftoolsbase base textures, re-pointed below).
+    "assets/rftoolsutility/blockstates/screen_controller.json",
+    "assets/rftoolsutility/models/block/screen_controller.json",
+    "assets/rftoolsutility/models/item/screen_controller.json",
+    "assets/rftoolsutility/textures/block/machinescreencontroller.png",
+    "data/rftoolsutility/advancement/recipes/misc/screen_controller.json",
+    "data/rftoolsutility/recipe/screen_controller.json",
+    "data/rftoolsutility/loot_table/blocks/screen_controller.json",
+    # Slice 49: the hitblock's blockstate (it reuses the screen model); the
+    # jar ships no item model, recipe or lang key for it.
+    "assets/rftoolsutility/blockstates/screen_hitblock.json",
+    # Slice 50: the screen link item and the tablet screen item. The link
+    # item's recipe is carried; the tablet has no recipe upstream (it is
+    # assembled around a tablet base) — carried model/texture/lang only.
+    "assets/rftoolsutility/models/item/screen_link.json",
+    "assets/rftoolsutility/models/item/tablet_screen.json",
+    "assets/rftoolsutility/textures/item/screen_link.png",
+    "assets/rftoolsutility/textures/item/tablet_screen.png",
+    "data/rftoolsutility/advancement/recipes/misc/screen_link.json",
+    "data/rftoolsutility/recipe/screen_link.json",
+    # Slice 51: the redstone screen module (its model, texture, recipe and advancement;
+    # the screen item definitions are generated below as every item's are).
+    "assets/rftoolsutility/models/item/redstone_module.json",
+    "assets/rftoolsutility/textures/item/modules/redstonemoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/redstone_module.json",
+    "data/rftoolsutility/recipe/redstone_module.json",
+    # Slice 52: the clock screen module (its model, texture, recipe and advancement;
+    # the screen item definitions are generated below as every item's are).
+    "assets/rftoolsutility/models/item/clock_module.json",
+    "assets/rftoolsutility/textures/item/modules/clockmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/clock_module.json",
+    "data/rftoolsutility/recipe/clock_module.json",
+    # Slice 53: the counter screen module (its model, texture, recipe and advancement;
+    # the screen item definitions are generated below as every item's are).
+    "assets/rftoolsutility/models/item/counter_module.json",
+    "assets/rftoolsutility/textures/item/modules/countermoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/counter_module.json",
+    "data/rftoolsutility/recipe/counter_module.json",
+    # Slice 61: the counter plus screen module (the same module with the plus flag:
+    # always active, five times the charge). Its model, texture, recipe and
+    # advancement, as the counter module's.
+    "assets/rftoolsutility/models/item/counterplus_module.json",
+    "assets/rftoolsutility/textures/item/modules/counterplusmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/counterplus_module.json",
+    "data/rftoolsutility/recipe/counterplus_module.json",
+    # Slice 54: the energy screen module (its model, texture, recipe and advancement;
+    # the screen item definitions are generated below as every item's are).
+    "assets/rftoolsutility/models/item/energy_module.json",
+    "assets/rftoolsutility/textures/item/modules/energymoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/energy_module.json",
+    "data/rftoolsutility/recipe/energy_module.json",
+    # Slice 59: the energy plus screen module (the same module with the plus flag:
+    # always active, five times the charge). Its model, texture, recipe and
+    # advancement, as the energy module's.
+    "assets/rftoolsutility/models/item/energyplus_module.json",
+    "assets/rftoolsutility/textures/item/modules/energyplusmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/energyplus_module.json",
+    "data/rftoolsutility/recipe/energyplus_module.json",
+    # Slice 55: the fluid screen module (its model, texture, recipe and advancement;
+    # the screen item definitions are generated below as every item's are).
+    "assets/rftoolsutility/models/item/fluid_module.json",
+    "assets/rftoolsutility/textures/item/modules/fluidmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/fluid_module.json",
+    "data/rftoolsutility/recipe/fluid_module.json",
+    # Slice 60: the fluid plus screen module (the same module with the plus flag:
+    # always active, five times the charge). Its model, texture, recipe and
+    # advancement, as the fluid module's.
+    "assets/rftoolsutility/models/item/fluidplus_module.json",
+    "assets/rftoolsutility/textures/item/modules/fluidplusmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/fluidplus_module.json",
+    "data/rftoolsutility/recipe/fluidplus_module.json",
+    # Slice 56: the inventory screen module (its model, texture, recipe and advancement;
+    # the screen item definitions are generated below as every item's are).
+    "assets/rftoolsutility/models/item/inventory_module.json",
+    "assets/rftoolsutility/textures/item/modules/inventorymoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/inventory_module.json",
+    "data/rftoolsutility/recipe/inventory_module.json",
+    # Slice 62: the inventory plus screen module (the same module with the plus
+    # flag: always active, five times the charge). Its model, texture, recipe
+    # and advancement, as the inventory module's.
+    "assets/rftoolsutility/models/item/inventoryplus_module.json",
+    "assets/rftoolsutility/textures/item/modules/inventoryplusmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/inventoryplus_module.json",
+    "data/rftoolsutility/recipe/inventoryplus_module.json",
+    # Slice 57: the machine information screen module (its model, texture, recipe and
+    # advancement; the screen item definitions are generated below as every item's are).
+    "assets/rftoolsutility/models/item/machineinformation_module.json",
+    "assets/rftoolsutility/textures/item/modules/machineinformationmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/machineinformation_module.json",
+    "data/rftoolsutility/recipe/machineinformation_module.json",
+    # Slice 58: the button screen module (its model, texture, recipe and advancement;
+    # the screen item definitions are generated below as every item's are).
+    "assets/rftoolsutility/models/item/button_module.json",
+    "assets/rftoolsutility/textures/item/modules/buttonmoduleitem.png",
+    "data/rftoolsutility/advancement/recipes/misc/button_module.json",
+    "data/rftoolsutility/recipe/button_module.json",
+    # Slice 46: the module templates the syringe module recipes consume
+    # (`module_template` plain, `moduleplus_template` for the plus modules).
+    # Their own shaped recipes need rftoolsbase items the parent port's items
+    # provide incompletely here (the machine_frame precedent); the items,
+    # models and textures are carried, the crafts stay uncraftable in a
+    # standalone game and the harness gives the template.
+    "assets/rftoolsutility/textures/item/envmodules/moduletemplate.png",
+    "assets/rftoolsutility/textures/item/envmodules/moduletemplateplus.png",
+    "data/rftoolsutility/advancement/recipes/misc/module_template.json",
+    "data/rftoolsutility/advancement/recipes/misc/moduleplus_template.json",
+    "data/rftoolsutility/recipe/module_template.json",
+    "data/rftoolsutility/recipe/moduleplus_template.json",
+    # Slice 63: the redstone information item, the channel click's item half. Its model
+    # and texture; the item definition is generated below as every item's is. Its recipe
+    # is carried only if an in-game craft proves it (the crafter leg, see notes.md).
+    "assets/rftoolsutility/models/item/redstone_information.json",
+    "assets/rftoolsutility/textures/item/redstone_information.png",
 ]
 # Slice 8: the jar's `living/*` item tags, byte for byte. A spawner recipe's empty `object` is
 # upstream's "living?" form, and these tags are the yield a living item carries
@@ -515,6 +644,10 @@ TELEPORTER_MODELS = [
     "assets/rftoolsutility/models/block/matter_booster.json",
     # Slice 10: the analyzer's cube names `rftoolsbase:` machine base textures.
     "assets/rftoolsutility/models/block/destination_analyzer.json",
+    # Slice 47: the screen's cube names the same base textures.
+    "assets/rftoolsutility/models/block/screen.json",
+    # Slice 48: the controller's cube likewise.
+    "assets/rftoolsutility/models/block/screen_controller.json",
     # Slice 11: the four sensor cube models name `rftoolsbase:` machine base textures.
     "assets/rftoolsutility/models/block/sensor_0.json",
     "assets/rftoolsutility/models/block/sensor_1.json",
@@ -654,6 +787,27 @@ TAB = {
         f"{MOD}:advanced_charged_porter",
         f"{MOD}:syringe",
         f"{MOD}:teleport_probe",
+        f"{MOD}:module_template",
+        f"{MOD}:moduleplus_template",
+        f"{MOD}:screen",
+        f"{MOD}:text_module",
+        f"{MOD}:screen_controller",
+        f"{MOD}:screen_hitblock",
+        f"{MOD}:screen_link",
+        f"{MOD}:tablet_screen",
+        f"{MOD}:redstone_module",
+        f"{MOD}:clock_module",
+        f"{MOD}:counter_module",
+        f"{MOD}:counterplus_module",
+        f"{MOD}:energy_module",
+        f"{MOD}:energyplus_module",
+        f"{MOD}:fluid_module",
+        f"{MOD}:fluidplus_module",
+        f"{MOD}:inventory_module",
+        f"{MOD}:inventoryplus_module",
+        f"{MOD}:machineinformation_module",
+        f"{MOD}:button_module",
+        f"{MOD}:redstone_information",
     ],
 }
 
@@ -946,6 +1100,16 @@ CONVENTION_TAGS = {
     "gems/quartz": ["minecraft:quartz"],
     # Slice 17, the inventory checker's own recipe (`c:chests`).
     "chests": ["minecraft:chest"],
+    # Slice 51, the redstone screen module's own recipe (`c:dyes/black`).
+    "dyes/black": ["minecraft:black_dye"],
+    # Slice 54 found it missing: the screen link item's recipe (`c:glass_panes`)
+    # is loaded at server start and an unresolved tag logs "invalid ingredient"
+    # (and drops the recipe set it belongs with). The 26.3 root ships no c:
+    # tags, so the smallest honest membership is the vanilla pane.
+    "glass_panes": ["minecraft:glass_pane"],
+    # Slice 59, the energy plus module's own recipe (`c:ingots/gold`): the same
+    # smallest honest membership the iron ingot tag carries.
+    "ingots/gold": ["minecraft:gold_ingot"],
 }
 
 # The jar's lang lines for the tank, the crafter tiers, the spawner and the matter beamer,
@@ -1008,6 +1172,74 @@ LANG_KEYS = [
     "item.rftoolsutility.advanced_charged_porter",
     "item.rftoolsutility.syringe",
     "item.rftoolsutility.teleport_probe",
+    "item.rftoolsutility.module_template",
+    "item.rftoolsutility.moduleplus_template",
+    "block.rftoolsutility.screen",
+    "item.rftoolsutility.text_module",
+    "block.rftoolsutility.screen_controller",
+    "block.rftoolsutility.screen_hitblock",
+    "item.rftoolsutility.screen_link",
+    "item.rftoolsutility.tablet_screen",
+    "item.rftoolsutility.redstone_module",
+    "message.rftoolsutility.redstone_module.header",
+    "message.rftoolsutility.redstone_module.gold",
+    "message.rftoolsutility.redstone_module.uses",
+    "message.rftoolsutility.redstone_module.info",
+    "item.rftoolsutility.clock_module",
+    "message.rftoolsutility.clock_module.header",
+    "message.rftoolsutility.clock_module.uses",
+    "item.rftoolsutility.counter_module",
+    "message.rftoolsutility.counter_module.header",
+    "message.rftoolsutility.counter_module.gold",
+    "message.rftoolsutility.counter_module.uses",
+    "message.rftoolsutility.counter_module.info",
+    "item.rftoolsutility.counterplus_module",
+    "message.rftoolsutility.counterplus_module.header",
+    "message.rftoolsutility.counterplus_module.gold",
+    "message.rftoolsutility.counterplus_module.uses",
+    "message.rftoolsutility.counterplus_module.info",
+    "item.rftoolsutility.energy_module",
+    "message.rftoolsutility.energy_module.header",
+    "message.rftoolsutility.energy_module.gold",
+    "message.rftoolsutility.energy_module.uses",
+    "message.rftoolsutility.energy_module.info",
+    "item.rftoolsutility.energyplus_module",
+    "message.rftoolsutility.energyplus_module.header",
+    "message.rftoolsutility.energyplus_module.gold",
+    "message.rftoolsutility.energyplus_module.uses",
+    "message.rftoolsutility.energyplus_module.info",
+    "item.rftoolsutility.fluid_module",
+    "message.rftoolsutility.fluid_module.header",
+    "message.rftoolsutility.fluid_module.gold",
+    "message.rftoolsutility.fluid_module.uses",
+    "message.rftoolsutility.fluid_module.info",
+    "item.rftoolsutility.fluidplus_module",
+    "message.rftoolsutility.fluidplus_module.header",
+    "message.rftoolsutility.fluidplus_module.gold",
+    "message.rftoolsutility.fluidplus_module.uses",
+    "message.rftoolsutility.fluidplus_module.info",
+    "item.rftoolsutility.inventory_module",
+    "message.rftoolsutility.inventory_module.header",
+    "message.rftoolsutility.inventory_module.gold",
+    "message.rftoolsutility.inventory_module.uses",
+    "message.rftoolsutility.inventory_module.info",
+    "item.rftoolsutility.inventoryplus_module",
+    "message.rftoolsutility.inventoryplus_module.header",
+    "message.rftoolsutility.inventoryplus_module.gold",
+    "message.rftoolsutility.inventoryplus_module.uses",
+    "message.rftoolsutility.inventoryplus_module.info",
+    "item.rftoolsutility.machineinformation_module",
+    "message.rftoolsutility.machineinformation_module.header",
+    "message.rftoolsutility.machineinformation_module.gold",
+    "message.rftoolsutility.machineinformation_module.uses",
+    "message.rftoolsutility.machineinformation_module.info",
+    "item.rftoolsutility.button_module",
+    # Slice 63: the redstone information item's own lines (its tooltip describes the
+    # channel click this slice ports; the item GUI stays blocked).
+    "item.rftoolsutility.redstone_information",
+    "message.rftoolsutility.redstone_information.header",
+    "message.rftoolsutility.redstone_information.gold",
+    "message.rftoolsutility.redstone_information.channels",
     "message.rftoolsutility.environmental_controller.header",
     "message.rftoolsutility.regeneration_module.header",
     "message.rftoolsutility.regenerationplus_module.header",
@@ -1141,6 +1373,8 @@ def main() -> None:
         # "Teleport Probe" (`GuiTeleportProbe.java:51`), which is the name a
         # user sees. Recorded adaptation, set only when absent.
         lang.setdefault("item.rftoolsutility.teleport_probe", "Teleport Probe")
+        # Slice 49: the jar ships no lang key for the hitblock either.
+        lang.setdefault("block.rftoolsutility.screen_hitblock", "Screen Hitblock")
         for name in CARRIED_ASSETS:
             target = CONTENT / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -1398,6 +1632,24 @@ def main() -> None:
         "advanced_charged_porter",
         "syringe",
         "teleport_probe",
+        "module_template",
+        "moduleplus_template",
+        "text_module",
+        "redstone_module",
+        "clock_module",
+        "counter_module",
+        "counterplus_module",
+        "energy_module",
+        "energyplus_module",
+        "fluid_module",
+        "fluidplus_module",
+        "inventory_module",
+        "inventoryplus_module",
+        "machineinformation_module",
+        "button_module",
+        "screen_link",
+        "tablet_screen",
+        "redstone_information",
     ):
         dump(
             assets / "items" / f"{name}.json",
@@ -1440,6 +1692,21 @@ def main() -> None:
             "textures": {"layer0": f"{MOD}:item/teleportprobeitem"},
         },
     )
+    # Slice 46: the module templates' models, the jar's own generated shape.
+    dump(
+        assets / "models" / "item" / "module_template.json",
+        {
+            "parent": "minecraft:item/generated",
+            "textures": {"layer0": f"{MOD}:item/envmodules/moduletemplate"},
+        },
+    )
+    dump(
+        assets / "models" / "item" / "moduleplus_template.json",
+        {
+            "parent": "minecraft:item/generated",
+            "textures": {"layer0": f"{MOD}:item/envmodules/moduletemplateplus"},
+        },
+    )
     dump(assets / "lang" / "en_us.json", {key: lang[key] for key in LANG_KEYS})
 
     dump(data_dir / "horizon" / "block" / "tank.json", BLOCK)
@@ -1447,7 +1714,7 @@ def main() -> None:
         dump(data_dir / "horizon" / "block" / f"{tier}.json", CRAFTER_BLOCK)
     dump(data_dir / "horizon" / "block" / "spawner.json", SPAWNER_BLOCK)
     dump(data_dir / "horizon" / "block" / "matter_beamer.json", BEAMER_BLOCK)
-    for name in ("matter_transmitter", "matter_receiver", "matter_booster", "destination_analyzer"):
+    for name in ("matter_transmitter", "matter_receiver", "matter_booster", "destination_analyzer", "screen", "screen_controller", "screen_hitblock"):
         dump(data_dir / "horizon" / "block" / f"{name}.json", TELEPORTER_BLOCK)
     dump(data_dir / "horizon" / "block" / "sensor.json", SENSOR_BLOCK)
     dump(data_dir / "horizon" / "block" / "sequencer.json", SEQUENCER_BLOCK)
@@ -1491,6 +1758,24 @@ def main() -> None:
         "advanced_charged_porter",
         "syringe",
         "teleport_probe",
+        "module_template",
+        "moduleplus_template",
+        "text_module",
+        "redstone_module",
+        "clock_module",
+        "counter_module",
+        "counterplus_module",
+        "energy_module",
+        "energyplus_module",
+        "fluid_module",
+        "fluidplus_module",
+        "inventory_module",
+        "inventoryplus_module",
+        "machineinformation_module",
+        "button_module",
+        "screen_link",
+        "tablet_screen",
+        "redstone_information",
     ):
         dump(data_dir / "horizon" / "item" / f"{name}.json", {"template": "minecraft:stick"})
     dump(data_dir / "horizon" / "creative_tab" / f"{MOD}.json", TAB)
@@ -1519,6 +1804,9 @@ def main() -> None:
                 f"{MOD}:redstone_receiver",
                 f"{MOD}:wire",
                 f"{MOD}:environmental_controller",
+                f"{MOD}:screen",
+                f"{MOD}:screen_controller",
+                f"{MOD}:screen_hitblock",
             ]
         },
     )
@@ -1545,6 +1833,9 @@ def main() -> None:
                 f"{MOD}:redstone_receiver",
                 f"{MOD}:wire",
                 f"{MOD}:environmental_controller",
+                f"{MOD}:screen",
+                f"{MOD}:screen_controller",
+                f"{MOD}:screen_hitblock",
             ]
         },
     )

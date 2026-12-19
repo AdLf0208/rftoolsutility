@@ -52,51 +52,66 @@ use mod_api::{
     self, ActiveEffect, BlockClick, BlockDropsEvent, BlockEntityPart, BlockEntityRef,
     BlockEntityTickEvent, BlockEntityTickReply, BlockEntityTicksEvent, BlockPart, BlockSignalEvent,
     ClientHost, Command, CommandArgumentValue, CommandSource, ComponentId, ComponentTypesEvent,
-    Compound, ConfigPath, CraftingGrid, CraftingRecipeCodec, CraftingRecipeKind, Direction,
-    EffectKey, EnderEntityTeleportEvent, EnderPearlTeleportEvent, EnergyHandler, Flow,
+    Compound, ConfigPath, CraftingGrid, CraftingRecipeCodec, CraftingRecipeKind, Direction, ENERGY,
+    EffectKey, EnderEntityTeleportEvent, EnderPearlTeleportEvent, EnergyHandler, FLUIDS, Flow,
     FluidResource, FluidStack, Hand, Hooks, Host, HostBlockStates, HostSide, HostTransaction,
     ITEM_FLUIDS, ITEMS, Identifier, InteractionResult, InventoryTickEvent, IsSignalSourceEvent,
-    ItemComponentHandler, ItemInteractMobEvent, ItemKey, ItemPart, ItemPlace, ItemStack, LevelHost,
-    LevelRef, LivingFallEvent, LoopContext, MobCategory, MobSpawnPlacementCheckEvent, ModContainer,
-    ModEnergyBuffer, ModFluidTanks, MouseScrollingEvent, NeighbourUpdate, OnBlockPlacedByEvent,
-    OnLeftClickEntityEvent, PlayerRef, PlayerToggleFlightEvent, RecipeInput, RegisterCommandsEvent,
-    Registrar, RegistrationContext, RunModCommandEvent, ServerHost, ServerTickEvent, SpawnCheck,
-    SpawnReason, Tag, Text, Transaction, UseItemEvent, UseItemOnBlockEvent, UseItemOnEvent,
-    UseOnEvent, UsePhase, fluid_util,
+    ItemComponentHandler, ItemInteractMobEvent, ItemKey, ItemPart, ItemPlace, ItemStack,
+    LeftClickBlockEvent, LevelHost, LevelRef, LivingFallEvent, LoopContext, MobCategory,
+    MobSpawnPlacementCheckEvent, ModContainer, ModEnergyBuffer, ModFluidTanks, MouseScrollingEvent,
+    NeighbourUpdate, OnBlockPlacedByEvent, OnLeftClickEntityEvent, PlayerRef,
+    PlayerToggleFlightEvent, RecipeInput, RegisterCommandsEvent, Registrar, RegistrationContext,
+    RunModCommandEvent, ServerHost, ServerTickEvent, SpawnCheck, SpawnReason, Tag, Text,
+    Transaction, UseItemEvent, UseItemOnBlockEvent, UseItemOnEvent, UseOnEvent, UsePhase,
+    fluid_util,
 };
 use std::sync::{Mutex, OnceLock};
 
 pub mod runtime;
 
+use crate::runtime::{
+    redstone_monitor_module_active, redstone_monitor_query, screen_set_redstone_monitor,
+};
 use runtime::{
     ADVANCED_MAX_TARGETS, ADVANCED_PORTER_CAPACITY, ADVANCED_PORTER_SPEED_BONUS, AVERAGE_YIELD,
     AnalogData, AnalyzerStatus, BEAMER_CAPACITY, BEAMER_RECEIVE, BOOST_RF, BUCKET, BUFFER_IN,
-    BUFFER_IN_SLOTS, BUFFER_OUT, BUFFER_OUT_SLOTS, CAPACITY, CHANNEL_UNSET, CRAFTER_CAPACITY,
-    CRAFTER_RECEIVE, CRAFTER_SLOTS, CheckStack, Click, CounterData, CounterState, CraftMode,
-    CrafterTier, DamageMode, Destination, ENVIRONMENTAL_CAPACITY, ENVIRONMENTAL_EFFECT_DURATION,
-    ENVIRONMENTAL_MOB_MULTIPLIER, ENVIRONMENTAL_RECEIVE, FEATHERFALLING_BUFF_TICKS,
-    FEATHERFALLINGPLUS_BUFF_TICKS, FLIGHT_BUFF_TICKS, GHOST_INPUT, GHOST_RESULT, HIGH_YIELD,
-    InvCheckerData, LOW_YIELD, LogicInputs, LogicTable, MATTER_STORAGE, MAX_BEAM_DISTANCE,
-    MatterSource, MobRecipe, NOTELEPORT_AREA_GRACE_TICKS, NoTeleportArea,
-    PEACEFUL_AREA_GRACE_TICKS, PORTER_CAPACITY, PorterAdd, PorterData, PorterTick, ProbeData,
-    RECEIVER_CAPACITY, RECEIVER_RECEIVE, RF_PER_TICK, RedstoneChannels, SENSOR_OFF, SENSOR_ON,
-    SPAWNER_CAPACITY, SPAWNER_RECEIVE, SensorKind, SequencerData, SequencerMode, SequencerState,
-    Speed, SyringeData, TRANSMITTER_CAPACITY, TRANSMITTER_RECEIVE, Tank, TimerData, TimerState,
-    add_matter, analog_branch, analog_neighbours, analog_output, analyzer_due, analyzer_status,
-    beam_due, beam_reach, beam_send, bucket_click, carried, check_output, clamped, counter_signal,
-    counter_tick as run_counter_tick, environmental_affected, environmental_default_maxy,
-    environmental_default_miny, environmental_default_mode, environmental_default_radius,
-    environmental_due, environmental_effects, environmental_in_area, environmental_module_total,
+    BUFFER_IN_SLOTS, BUFFER_OUT, BUFFER_OUT_SLOTS, CAPACITY, CHANNEL_UNSET, CONTROLLER_CAPACITY,
+    CRAFTER_CAPACITY, CRAFTER_RECEIVE, CRAFTER_SLOTS, ChannelClick, ChannelItemKind, CheckStack,
+    Click, CounterData, CounterState, CraftMode, CrafterTier, DamageMode, Destination,
+    ENVIRONMENTAL_CAPACITY, ENVIRONMENTAL_EFFECT_DURATION, ENVIRONMENTAL_MOB_MULTIPLIER,
+    ENVIRONMENTAL_RECEIVE, FEATHERFALLING_BUFF_TICKS, FEATHERFALLINGPLUS_BUFF_TICKS,
+    FLIGHT_BUFF_TICKS, GHOST_INPUT, GHOST_RESULT, HIGH_YIELD, InformationData, InvCheckerData,
+    LOW_YIELD, LogicInputs, LogicTable, MATTER_STORAGE, MAX_BEAM_DISTANCE, MatterSource, MobRecipe,
+    ModuleSide, NOTELEPORT_AREA_GRACE_TICKS, NoTeleportArea, PEACEFUL_AREA_GRACE_TICKS,
+    PORTER_CAPACITY, PorterAdd, PorterData, PorterTick, ProbeData, RECEIVER_CAPACITY,
+    RECEIVER_RECEIVE, REDSTONE_CHANNEL_UNSET, RF_PER_TICK, RedstoneChannels, SCREEN_MODULE_SLOTS,
+    SENSOR_OFF, SENSOR_ON, SPAWNER_CAPACITY, SPAWNER_RECEIVE, ScreenModule, ScreenModuleKind,
+    SensorKind, SequencerData, SequencerMode, SequencerState, Speed, SyringeData,
+    TRANSMITTER_CAPACITY, TRANSMITTER_RECEIVE, TabletLink, Tank, TimerData, TimerState, add_matter,
+    analog_branch, analog_neighbours, analog_output, analyzer_due, analyzer_status, beam_due,
+    beam_reach, beam_send, bucket_click, button_module_state, button_press, carried, channel_click,
+    check_output, clamped, clock_module_text, clock_module_time, controller_pass, controller_reach,
+    counter_module_active, counter_signal, counter_tick as run_counter_tick,
+    counterplus_module_active, energy_module_active, energyplus_module_active,
+    environmental_affected, environmental_default_maxy, environmental_default_miny,
+    environmental_default_mode, environmental_default_radius, environmental_due,
+    environmental_effects, environmental_in_area, environmental_module_total,
     environmental_rf_needed, environmental_volume, featherfalling_fall, fill_level,
-    flight_granted_may_fly, flight_restored_may_fly, format_channels, in_beam,
-    invchecker_countdown, invchecker_due, invchecker_signal, logic_cell, logic_neighbours,
-    logic_output, noteleport_vetoed, parse_channels, peaceful_spawn_refused, placements, plan,
+    flight_granted_may_fly, flight_restored_may_fly, fluid_module_active, fluidplus_module_active,
+    force_teleport, format_channels, hit_forward, in_beam, invchecker_countdown, invchecker_due,
+    invchecker_signal, inventory_module_active, inventory_slot_index, inventoryplus_module_active,
+    logic_cell, logic_neighbours, logic_output, machineinfo_module_active, machineinfo_progress,
+    machineinfo_value, noteleport_vetoed, parse_channels, peaceful_spawn_refused, placements, plan,
     porter_add_target, porter_cycle, porter_receive_tiered, porter_start_bonus, porter_tick,
-    probe_click, receiver_output, receiver_ready, recipe_for, result_range, rising_edge,
-    sensor_due, sensor_front, sensor_sees, sensor_signal, sequencer_tick as run_sequencer_tick,
-    spawn_at, spawn_cycle, spend, start_cost, start_time, steps, syringe_capture, syringe_is_full,
-    syringe_percent, timer_signal, timer_tick as run_timer_tick, transmitter_update, wire_forward,
-    wire_loop_allows, wire_output, wire_source,
+    probe_click, receiver_output, receiver_ready, recipe_for, redstone_module_text, result_range,
+    rising_edge, screen_pass_cost, screen_set_button, screen_set_counter, screen_set_counterplus,
+    screen_set_energy, screen_set_energyplus, screen_set_fluid, screen_set_fluidplus,
+    screen_set_inventory, screen_set_inventoryplus, screen_set_machineinfo, screen_set_module,
+    screen_set_redstone, sensor_due, sensor_front, sensor_sees, sensor_signal,
+    sequencer_tick as run_sequencer_tick, spawn_at, spawn_cycle, spend, start_cost, start_time,
+    steps, syringe_capture, syringe_is_full, syringe_matches_recipe, syringe_percent,
+    syringe_recipe_matches, tablet_first_line, timer_signal, timer_tick as run_timer_tick,
+    transmitter_update, wire_forward, wire_loop_allows, wire_output, wire_source,
 };
 
 /// The tank block and its item (`TankModule.TANK`).
@@ -276,6 +291,49 @@ const PROBE: &str = "rftoolsutility:teleport_probe";
 const PROBE_COMPONENT: &str = "rftoolsutility:probe_data";
 const KEY_PROBE_STATUS: &str = "status";
 
+/// `ScreenModule.SCREEN` (slice 47): the display block. Upstream's
+/// horizfacing 3x3 wall of screens (hitblocks, controller) is not ported;
+/// this subset carries one block whose eleven module slots hold parsed
+/// state (recorded in the slice-47 notes).
+const SCREEN: &str = "rftoolsutility:screen";
+/// The screen block entity type id (`rftoolsutility:screen`).
+const SCREEN_TYPE_ID: &str = "rftoolsutility:screen";
+/// The screen's item, resolved once in `register` for `block_drops`.
+static SCREEN_ITEM: OnceLock<ItemKey> = OnceLock::new();
+/// The saved key holding the screen's module list compound.
+const KEY_SCREEN_MODULES: &str = "modules";
+/// The saved key holding a screen's powered flag (written by its controller's pass).
+const KEY_SCREEN_POWERED: &str = "screen_powered";
+
+/// `ScreenModule.SCREEN_CONTROLLER` (slice 48): the screens' power source.
+const SCREEN_CONTROLLER: &str = "rftoolsutility:screen_controller";
+/// The screen controller's block entity type id.
+const SCREEN_CONTROLLER_TYPE_ID: &str = "rftoolsutility:screen_controller";
+/// The controller's item, resolved once in `register` for `block_drops`.
+static SCREEN_CONTROLLER_ITEM: OnceLock<ItemKey> = OnceLock::new();
+/// The saved key holding the controller's connected-screen position list.
+const KEY_CONTROLLER_SCREENS: &str = "screens";
+
+/// `ScreenModule.SCREEN_HITBLOCK` (slice 49): the invisible extension block
+/// that forwards attacks to its screen at a stored offset.
+const HITBLOCK: &str = "rftoolsutility:screen_hitblock";
+/// The hitblock's block entity type id.
+const HITBLOCK_TYPE_ID: &str = "rftoolsutility:screen_hitblock";
+/// The hitblock's item, resolved once in `register` for `block_drops`.
+static HITBLOCK_ITEM: OnceLock<ItemKey> = OnceLock::new();
+/// The saved key holding a screen's last forwarded hit record.
+const KEY_SCREEN_LASTHIT: &str = "lasthit";
+
+/// `ScreenModule.TABLET_SCREEN` (slice 50): the tablet item that holds a
+/// `screen_link` item upstream; here the reference rides the tablet itself
+/// (recorded deviation — no nested tablet container in this subset).
+const TABLET: &str = "rftoolsutility:tablet_screen";
+/// `ScreenModule.SCREEN_LINK` (slice 50): the link item whose click on a
+/// screen stores that screen's position on the stack.
+const SCREEN_LINK: &str = "rftoolsutility:screen_link";
+/// The `{dim, pos}` component a link/tablet stack carries.
+const SCREENLINK_COMPONENT: &str = "rftoolsutility:screenlink_data";
+
 /// A porter stack a use still owes its hand: a player-inventory write made inside the click's
 /// own transaction is undone when that transaction ends (measured at this pin, slice 2), so the
 /// spend/target write waits for the next server tick, like the bucket swap. An entry is dropped
@@ -293,7 +351,7 @@ static PENDING_PORTER_STACK: Mutex<std::collections::BTreeMap<(u128, u8), Pendin
 /// Teleports a finished porter countdown still owes: upstream defers the move out of the
 /// entity tick to the world tick (`ForgeEventHandlers.addPlayerToTeleportHere`); this port
 /// applies them in `server_tick` for the same reason.
-static PENDING_PORTER_TELEPORT: Mutex<Vec<(u128, String, [i32; 3])>> = Mutex::new(Vec::new());
+static PENDING_PORTER_TELEPORT: Mutex<Vec<(u128, String, [f64; 3])>> = Mutex::new(Vec::new());
 
 // ---------------------------------------------------------------------------
 // The destination analyzer (slice 10)
@@ -543,6 +601,23 @@ const RED_CHANNELS_FILE: &str = "redstone-channels.tsv";
 /// The transmitter's and receiver's items, resolved once in `register` for `block_drops`.
 static RED_TX_ITEM: OnceLock<ItemKey> = OnceLock::new();
 static RED_RX_ITEM: OnceLock<ItemKey> = OnceLock::new();
+/// Slice 63: the channel family's item half - `LogicBlockModule.REDSTONE_INFORMATION` and the
+/// two item components `RedstoneChannelBlock.useItemOn` writes: the block's own channel
+/// (`RedstoneChannelData`, `ITEM_REDSTONECHANNEL_DATA`) and the information item's channel set
+/// (`RedstoneInformationData`, `ITEM_REDSTONE_INFORMATION_DATA`).
+const RED_INFO: &str = "rftoolsutility:redstone_information";
+const RED_CHANNEL_COMPONENT: &str = "rftoolsutility:redstonechannel_data";
+const RED_INFO_COMPONENT: &str = "rftoolsutility:redstone_information_data";
+/// `RedstoneInformationData.CODEC`'s field: `Codec.INT.listOf().fieldOf("channels")`.
+const KEY_RED_CHANNELS: &str = "channels";
+static RED_INFO_ITEM: OnceLock<ItemKey> = OnceLock::new();
+/// Slice 64: the button module item and its own data component
+/// (`ScreenModule.MODULE_BUTTON_DATA`, `ButtonScreenModule { line, channel, toggle, ... }`).
+/// The plain block click writes it instead of `redstonechannel_data` because the module -
+/// its tooltip, its press - reads only this one (an upstream inconsistency the port fixes;
+/// see `notes.md`).
+const BUTTON_MODULE: &str = "rftoolsutility:button_module";
+const BUTTON_COMPONENT: &str = "rftoolsutility:module_button_data";
 
 /// Slice 19: the wire, the last logic-row sibling. `WireTileEntity.createBlock()` is a
 /// `LogicSlabBlock` on McJtyLib's `STANDARD_IRON`; its 24 `logic_facing` rotations are replaced by
@@ -1148,6 +1223,31 @@ fn entity_patch(saved: &Compound, type_id: &str) -> Compound {
         Tag::Compound(carried_data(saved, type_id)),
     );
     patch
+}
+
+/// Slice 63: put the block's channel on its drop as `redstonechannel_data`
+/// (`RedstoneChannelTileEntity.collectImplicitComponents`), so a broken channel block keeps its
+/// channel on the item even where the block entity data would not apply.
+fn carry_channel(level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>, item: ItemKey) {
+    let Some(entity) = event.block_entity else {
+        return;
+    };
+    let Some(saved) = level.block_entity_data(entity) else {
+        return;
+    };
+    let mut body = Compound::new();
+    write_int(
+        &mut body,
+        KEY_RED_CHANNEL,
+        read_int_or(&saved, KEY_RED_CHANNEL, CHANNEL_UNSET),
+    );
+    let mut patch = Compound::new();
+    put(&mut patch, RED_CHANNEL_COMPONENT, Tag::Compound(body));
+    for drop in event.drops.iter_mut() {
+        if drop.stack.item() == item {
+            let _ = drop.stack.apply_components(&patch);
+        }
+    }
 }
 
 /// Put the broken machine's own saved data on its drop (`collectImplicitComponents`): vanilla's
@@ -3693,12 +3793,340 @@ fn red_receiver_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent
     }
 }
 
+/// Slice 63: the channel a stack's `redstonechannel_data` component carries
+/// (`RedstoneChannelData.channel`), upstream's `-1` default when absent.
+fn channel_data_of(stack: &ItemStack) -> i32 {
+    let Some(patch) = stack.components().map(|components| components.as_nbt()) else {
+        return CHANNEL_UNSET;
+    };
+    match tag(patch, RED_CHANNEL_COMPONENT) {
+        Some(Tag::Compound(body)) => read_int_or(body, KEY_RED_CHANNEL, CHANNEL_UNSET),
+        _ => CHANNEL_UNSET,
+    }
+}
+
+/// Write the channel as the `redstonechannel_data` component patch (`stack.set(...)` upstream).
+fn write_channel_data(stack: &mut ItemStack, channel: i32) {
+    let mut body = Compound::new();
+    write_int(&mut body, KEY_RED_CHANNEL, channel);
+    let mut patch = Compound::new();
+    put(&mut patch, RED_CHANNEL_COMPONENT, Tag::Compound(body));
+    let _ = stack.apply_components(&patch);
+}
+
+/// The channel set an information stack's `redstone_information_data` component carries
+/// (`RedstoneInformationData`), empty when absent - upstream's `DEFAULT`.
+fn information_of(stack: &ItemStack) -> InformationData {
+    let mut data = InformationData::default();
+    let Some(patch) = stack.components().map(|components| components.as_nbt()) else {
+        return data;
+    };
+    let Some(Tag::Compound(body)) = tag(patch, RED_INFO_COMPONENT) else {
+        return data;
+    };
+    if let Some(Tag::List(channels)) = tag(body, KEY_RED_CHANNELS) {
+        for channel in channels {
+            if let Tag::Int(channel) = channel {
+                data.channels.insert(*channel);
+            }
+        }
+    }
+    data
+}
+
+/// Write the channel set as the `redstone_information_data` component patch, the sorted list
+/// `RedstoneInformationData.CODEC` writes.
+fn write_information(stack: &mut ItemStack, data: &InformationData) {
+    let mut body = Compound::new();
+    let channels: Vec<Tag> = data
+        .channels
+        .iter()
+        .map(|channel| Tag::Int(*channel))
+        .collect();
+    put(&mut body, KEY_RED_CHANNELS, Tag::List(channels));
+    let mut patch = Compound::new();
+    put(&mut patch, RED_INFO_COMPONENT, Tag::Compound(body));
+    let _ = stack.apply_components(&patch);
+}
+
+/// Slice 64: the held button module's own data (`MODULE_BUTTON_DATA` body), `ButtonScreenModule.
+/// DEFAULT` when the stack carries none. Only the fields the port models are read back.
+fn button_module_of(stack: &ItemStack) -> ScreenModule {
+    let Some(patch) = stack.components().map(|components| components.as_nbt()) else {
+        return ScreenModule::button();
+    };
+    match tag(patch, BUTTON_COMPONENT) {
+        Some(Tag::Compound(body)) => button_module_from(body),
+        _ => ScreenModule::button(),
+    }
+}
+
+/// Slice 64: one `module_button_data` body as the module data it encodes.
+fn button_module_from(body: &Compound) -> ScreenModule {
+    ScreenModule {
+        channel: read_int_or(body, KEY_RED_CHANNEL, CHANNEL_UNSET),
+        toggle: read_flag(body, "toggle"),
+        line: read_text(body, "line").unwrap_or_default(),
+        ..ScreenModule::button()
+    }
+}
+
+/// Slice 64: the module data as a `module_button_data` body.
+fn button_module_body(module: &ScreenModule) -> Compound {
+    let mut body = Compound::new();
+    write_int(&mut body, KEY_RED_CHANNEL, module.channel);
+    write_flag(&mut body, "toggle", module.toggle);
+    write_text(&mut body, "line", &module.line);
+    body
+}
+
+/// Slice 64: write the button module's data as the `module_button_data` component patch
+/// (`stack.set(ScreenModule.MODULE_BUTTON_DATA, data)` upstream), the fields the port models.
+fn write_button_module(stack: &mut ItemStack, module: &ScreenModule) {
+    let mut patch = Compound::new();
+    put(
+        &mut patch,
+        BUTTON_COMPONENT,
+        Tag::Compound(button_module_body(module)),
+    );
+    let _ = stack.apply_components(&patch);
+}
+
+/// The held item's arm of `RedstoneChannelBlock.isRedstoneChannelItem` (all three arms).
+fn channel_item_kind(held: &str) -> ChannelItemKind {
+    if held == RED_INFO {
+        ChannelItemKind::Information
+    } else if held == RED_RECEIVER || held == RED_TRANSMITTER {
+        ChannelItemKind::ChannelBlock
+    } else if held == BUTTON_MODULE {
+        ChannelItemKind::Button
+    } else {
+        ChannelItemKind::Other
+    }
+}
+
+/// Allocate the next channel id from the world table (`RedstoneChannels.newChannel()` + save),
+/// as upstream's `getChannel(true)` does for an unset block or item.
+fn allocate_channel(host: &mut dyn ServerHost) -> i32 {
+    let mut channels = load_channels(&*host);
+    let channel = channels.new_channel();
+    save_channels(&*host, &channels);
+    channel
+}
+
+/// `RedstoneChannelBlock.useItemOn:66-127` on the port's two channel blocks: the held item's
+/// arm decides, the block's stored channel is the source or the target, and every write to the
+/// **hand** goes through the deferred queue (a write inside the click's transaction is undone);
+/// the block entity's own channel is written directly, which survives the click.
+fn channel_block_click(
+    host: &mut dyn ServerHost,
+    event: &mut UseItemOnEvent<'_>,
+) -> Option<InteractionResult> {
+    let click = event.click;
+    let stack = click.stack?;
+    let held = stack.item().id(&*host);
+    let kind = channel_item_kind(&held);
+    if kind == ChannelItemKind::Other {
+        return None;
+    }
+    let player = host.player(click.player)?;
+    let level = player.level(&*host)?;
+    let entity = machine_at(&*host, level, click.pos, RED_RECEIVER)
+        .or_else(|| machine_at(&*host, level, click.pos, RED_TRANSMITTER))?;
+    let mut nbt = entity.data(&*host)?;
+    let block_channel = read_int_or(&nbt, KEY_RED_CHANNEL, CHANNEL_UNSET);
+    let module = button_module_of(stack);
+    let item_channel = if kind == ChannelItemKind::Button {
+        module.channel
+    } else {
+        channel_data_of(stack)
+    };
+    let information = information_of(stack);
+    let sneaking = player
+        .entity()
+        .is_shift_key_down(&*host)
+        .unwrap_or_default();
+    if kind == ChannelItemKind::Button && sneaking {
+        // `ButtonModuleItem.doesSneakBypassUse` is not modelled at this pin: a
+        // sneaking use skips the block hook and runs the item's `use_on`, where
+        // [`button_module_sneak_set`] runs the same arm.
+        return None;
+    }
+    match channel_click(kind, sneaking, block_channel, item_channel, &information) {
+        ChannelClick::Ignored => None,
+        ChannelClick::InfoAdded(channel) => {
+            let mut next = stack.clone();
+            let mut data = information;
+            let added = data.add_channel(channel);
+            debug_assert!(
+                added,
+                "the click said added for a channel already in the set"
+            );
+            write_information(&mut next, &data);
+            queue_porter_stack(host, player, click.hand, stack.clone(), next);
+            feedback(host, &format!("Added channel {channel}!"));
+            Some(InteractionResult::Success)
+        }
+        ChannelClick::InfoAlready(channel) => {
+            feedback(host, &format!("Channel {channel} was already added!"));
+            Some(InteractionResult::Success)
+        }
+        ChannelClick::InfoNoChannel => {
+            feedback(host, "Block has no channel yet!");
+            Some(InteractionResult::Success)
+        }
+        ChannelClick::CopyToItem(channel) => {
+            let channel = if channel == CHANNEL_UNSET {
+                let channel = allocate_channel(host);
+                write_int(&mut nbt, KEY_RED_CHANNEL, channel);
+                let _ = entity.replace_data(host, nbt);
+                channel
+            } else {
+                channel
+            };
+            write_click_channel(host, player, click.hand, stack, kind, &module, channel);
+            feedback(host, &format!("Channel set to {channel}!"));
+            Some(InteractionResult::Success)
+        }
+        ChannelClick::SetBlock(channel) => {
+            // Upstream writes the item only in the allocation branch (`if (channel == -1)`);
+            // a set item leaves the block's channel as the only write.
+            let channel = if channel == CHANNEL_UNSET {
+                let channel = allocate_channel(host);
+                write_click_channel(host, player, click.hand, stack, kind, &module, channel);
+                channel
+            } else {
+                channel
+            };
+            write_int(&mut nbt, KEY_RED_CHANNEL, channel);
+            let _ = entity.replace_data(host, nbt);
+            feedback(host, &format!("Channel set to {channel}!"));
+            Some(InteractionResult::Success)
+        }
+    }
+}
+
+/// Slice 64: write the channel onto the held item's own component - the button module's
+/// `module_button_data` (`ButtonScreenModule.withChannel`, keeping its toggle and label), or
+/// the channel block item's `redstonechannel_data`. The hand write is deferred like every
+/// other click write (a write inside the click's transaction is undone).
+fn write_click_channel(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    hand: Hand,
+    stack: &ItemStack,
+    kind: ChannelItemKind,
+    module: &ScreenModule,
+    channel: i32,
+) {
+    let mut next = stack.clone();
+    match kind {
+        ChannelItemKind::Button => {
+            let module = module.with_channel(channel);
+            write_button_module(&mut next, &module);
+        }
+        _ => write_channel_data(&mut next, channel),
+    }
+    queue_porter_stack(host, player, hand, stack.clone(), next);
+}
+
+/// Slice 64: the button module's sneaking arm (`RedstoneChannelBlock.useItemOn:96-104`), on the
+/// item's `use_on` because a sneaking use skips the block hook at this pin (the same route the
+/// channel block items' sneak click takes). Sets the clicked receiver's/transmitter's channel
+/// from the module, allocating one from the table when the module has none.
+fn button_module_sneak_set(
+    host: &mut dyn ServerHost,
+    event: &mut UseOnEvent<'_>,
+) -> Option<InteractionResult> {
+    let player = host.player(event.player)?;
+    if !player
+        .entity()
+        .is_shift_key_down(&*host)
+        .unwrap_or_default()
+    {
+        return None;
+    }
+    if event.stack.item().id(&*host) != BUTTON_MODULE {
+        return None;
+    }
+    let level = player.level(&*host)?;
+    let entity = machine_at(&*host, level, event.pos, RED_RECEIVER)
+        .or_else(|| machine_at(&*host, level, event.pos, RED_TRANSMITTER))?;
+    let mut nbt = entity.data(&*host)?;
+    let module = button_module_of(event.stack);
+    let ChannelClick::SetBlock(channel) = channel_click(
+        ChannelItemKind::Button,
+        true,
+        read_int_or(&nbt, KEY_RED_CHANNEL, CHANNEL_UNSET),
+        module.channel,
+        &InformationData::default(),
+    ) else {
+        return None;
+    };
+    let channel = if channel == CHANNEL_UNSET {
+        let channel = allocate_channel(host);
+        write_click_channel(
+            host,
+            player,
+            event.hand,
+            event.stack,
+            ChannelItemKind::Button,
+            &module,
+            channel,
+        );
+        channel
+    } else {
+        channel
+    };
+    write_int(&mut nbt, KEY_RED_CHANNEL, channel);
+    let _ = entity.replace_data(host, nbt);
+    feedback(host, &format!("Channel set to {channel}!"));
+    Some(InteractionResult::Success)
+}
+
+/// Slice 63: `applyImplicitComponents` - a channel block placed from an item carrying
+/// `redstonechannel_data` takes that channel.
+fn channel_block_placed(
+    host: &mut dyn ServerHost,
+    event: &mut OnBlockPlacedByEvent<'_>,
+    block: &str,
+) {
+    let channel = channel_data_of(event.stack);
+    if channel == CHANNEL_UNSET {
+        return;
+    }
+    let Some(player) = event.placer else {
+        return;
+    };
+    let Some(level) = player.level(&*host) else {
+        return;
+    };
+    let Some(entity) = machine_at(&*host, level, event.pos, block) else {
+        return;
+    };
+    let Some(mut nbt) = entity.data(&*host) else {
+        return;
+    };
+    write_int(&mut nbt, KEY_RED_CHANNEL, channel);
+    let _ = entity.replace_data(host, nbt);
+}
+
 /// The transmitter's Part: a block entity with a server tick. It is a redstone sink — no
 /// `is_signal_source` and no `block_signal`, unlike its receiver and the other logic siblings.
 struct RedTransmitterPart;
 
 #[mod_api::horizon_part]
-impl BlockPart for RedTransmitterPart {}
+impl BlockPart for RedTransmitterPart {
+    /// Slice 63: the channel click upstream puts on `RedstoneChannelBlock`, which the
+    /// transmitter block extends.
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        channel_block_click(host, event)
+    }
+}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for RedTransmitterPart {
@@ -3728,6 +4156,15 @@ impl BlockPart for RedReceiverPart {
         };
         event.signal = analog_signal_from_state(&name);
     }
+
+    /// Slice 63: the channel click `RedstoneChannelBlock.useItemOn` runs on the receiver.
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        channel_block_click(host, event)
+    }
 }
 
 #[mod_api::horizon_part]
@@ -3738,6 +4175,94 @@ impl BlockEntityPart for RedReceiverPart {
 
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
         red_receiver_tick(host, event);
+    }
+}
+
+/// Slice 63: upstream's sneak branch of the channel click (`RedstoneChannelBlock.useItemOn:109-120`)
+/// reached through the item's `useOn`. At this pin the block's `use_item_on` is not dispatched
+/// while a block item is held and the player sneaks (upstream's own `@todo 1.15` comment admits
+/// the same), so placement would win and set nothing. The item part runs before placement and
+/// consumes the click instead - a fixed upstream defect, recorded in `notes.md`.
+fn channel_block_sneak_set(
+    host: &mut dyn ServerHost,
+    event: &mut UseOnEvent<'_>,
+) -> Option<InteractionResult> {
+    let player = host.player(event.player)?;
+    if !player
+        .entity()
+        .is_shift_key_down(&*host)
+        .unwrap_or_default()
+    {
+        return None;
+    }
+    let level = player.level(&*host)?;
+    let entity = machine_at(&*host, level, event.pos, RED_RECEIVER)
+        .or_else(|| machine_at(&*host, level, event.pos, RED_TRANSMITTER))?;
+    let mut nbt = entity.data(&*host)?;
+    let item_channel = channel_data_of(event.stack);
+    // Upstream writes the item only in the allocation branch (`if (channel == -1)`).
+    let channel = if item_channel == CHANNEL_UNSET {
+        let channel = allocate_channel(host);
+        let mut next = event.stack.clone();
+        write_channel_data(&mut next, channel);
+        queue_porter_stack(host, player, event.hand, event.stack.clone(), next);
+        channel
+    } else {
+        item_channel
+    };
+    write_int(&mut nbt, KEY_RED_CHANNEL, channel);
+    let _ = entity.replace_data(host, nbt);
+    feedback(host, &format!("Channel set to {channel}!"));
+    Some(InteractionResult::Success)
+}
+
+/// Slice 63: the channel blocks' item parts - `applyImplicitComponents` on placement
+/// (`BlockItemExtension.onBlockPlacedBy`): a placed channel block takes the channel its item
+/// carries; and the sneak click the block hook cannot see. One part per item kind, as the
+/// tank's item part is separate from its block part.
+struct RedTxItemPart;
+
+#[mod_api::horizon_part]
+impl ItemPart for RedTxItemPart {
+    fn on_block_placed_by(&self, host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEvent<'_>) {
+        channel_block_placed(host, event, RED_TRANSMITTER);
+    }
+
+    fn use_on(&self, host: HostSide, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else {
+            return None;
+        };
+        channel_block_sneak_set(host, event)
+    }
+}
+
+struct RedRxItemPart;
+
+#[mod_api::horizon_part]
+impl ItemPart for RedRxItemPart {
+    fn on_block_placed_by(&self, host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEvent<'_>) {
+        channel_block_placed(host, event, RED_RECEIVER);
+    }
+
+    fn use_on(&self, host: HostSide, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else {
+            return None;
+        };
+        channel_block_sneak_set(host, event)
+    }
+}
+
+/// Slice 64: the button module item's sneaking arm. It has no placement or implicit-component
+/// half (it is not a block item); only the sneak click, which the block hook does not see.
+struct ButtonModuleItemPart;
+
+#[mod_api::horizon_part]
+impl ItemPart for ButtonModuleItemPart {
+    fn use_on(&self, host: HostSide, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else {
+            return None;
+        };
+        button_module_sneak_set(host, event)
     }
 }
 
@@ -4433,7 +4958,15 @@ fn porter_inventory_tick(
         PENDING_PORTER_TELEPORT
             .lock()
             .expect("the porter teleport queue is never poisoned")
-            .push((player.uuid(), target.dimension, target.pos));
+            .push((
+                player.uuid(),
+                target.dimension,
+                [
+                    f64::from(target.pos[0]) + 0.5,
+                    f64::from(target.pos[1]) + 1.0,
+                    f64::from(target.pos[2]) + 0.5,
+                ],
+            ));
     }
 }
 
@@ -4877,6 +5410,1256 @@ fn probe_readout(data: Option<&ProbeData>, nonce: Option<&str>) -> String {
     format!("/rftoolsutility: probe dest={dest} status={status}{suffix}")
 }
 
+/// Slice 45: the force-teleport harness line — the outcome the
+/// `/rftoolsutility probe-teleport` command resolved to (the GUI-less
+/// double-click), fired with its arrival target or inert with its reason.
+fn probe_teleport_readout(outcome: &str, nonce: Option<&str>) -> String {
+    let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+    format!("/rftoolsutility: probe-teleport {outcome}{suffix}")
+}
+
+/// Slice 46: the module-craft harness line — the outcome the
+/// `/rftoolsutility module-craft` command resolved to.
+fn module_craft_readout(outcome: &str, nonce: Option<&str>) -> String {
+    let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+    format!("/rftoolsutility: module-craft {outcome}{suffix}")
+}
+
+/// One cell's take from an inventory slot: the grid holds one of the stack,
+/// the slot's remaining count and the plan's take count each move by one.
+fn module_take(
+    remaining: &mut std::collections::BTreeMap<u32, u32>,
+    takes: &mut std::collections::BTreeMap<u32, u32>,
+    grid: &mut [Option<ItemStack>],
+    slot: u32,
+    stack: &ItemStack,
+    cell: usize,
+) {
+    let mut one = stack.clone();
+    let _ = one.set_count(1);
+    grid[cell] = Some(one);
+    *takes.entry(slot).or_insert(0) += 1;
+    if let Some(left) = remaining.get_mut(&slot) {
+        *left = left.saturating_sub(1);
+    }
+}
+
+/// Slice 46: one grid craft through the engine — the GUI-less equivalent of
+/// laying the pattern in a crafting grid (`SyringeBasedRecipe`): the grid is
+/// built from the player's inventory stacks, `LevelRef::recipe_for` runs the
+/// kind's own matches/assemble (the vanilla table path), one item per cell
+/// is consumed (the syringe whole, as upstream), and the assembled result is
+/// given back. Every refusal is named and consumes nothing.
+fn module_craft(host: &mut dyn ServerHost, player: PlayerRef, result_id: &str) -> String {
+    let recipe = host
+        .recipes_of_type(RECIPE_TYPE)
+        .iter()
+        .find(|recipe| {
+            recipe.json.get("type").and_then(|t| t.as_str()) == Some("rftoolsutility:syringe")
+                && recipe
+                    .json
+                    .get("result")
+                    .and_then(|r| r.get("id"))
+                    .and_then(|id| id.as_str())
+                    == Some(result_id)
+        })
+        .cloned();
+    let Some(recipe) = recipe else {
+        return format!("inert reason=no-recipe result={result_id}");
+    };
+    let Ok(value) = decode_syringe_value(&recipe.json.to_string()) else {
+        return format!("inert reason=bad-recipe result={result_id}");
+    };
+    if value
+        .cells
+        .iter()
+        .any(|cell| cell.as_deref().is_some_and(|id| id.starts_with("tag:")))
+    {
+        return "inert reason=tag-cell".to_owned();
+    }
+    let Some(level) = player.level(&*host) else {
+        return "inert reason=no-level".to_owned();
+    };
+    let slots = player.inventory_slots(&*host).unwrap_or_default();
+    let mut remaining: std::collections::BTreeMap<u32, u32> = slots
+        .iter()
+        .map(|(slot, stack)| (*slot, stack.count()))
+        .collect();
+    let mut takes: std::collections::BTreeMap<u32, u32> = std::collections::BTreeMap::new();
+    let mut grid: Vec<Option<ItemStack>> = vec![None; value.cells.len()];
+    // The syringe cell first, so its refusal names the stored mob/percent.
+    let syringe_choice = slots.iter().find(|(_, stack)| {
+        stack.item().id(&*host) == SYRINGE
+            && syringe_data_of(stack)
+                .as_ref()
+                .is_some_and(|data| syringe_matches_recipe(data, &value.mob))
+    });
+    match syringe_choice {
+        Some((slot, stack)) => {
+            let (slot, stack) = (*slot, stack.clone());
+            module_take(
+                &mut remaining,
+                &mut takes,
+                &mut grid,
+                slot,
+                &stack,
+                value.syringe_index,
+            );
+        }
+        None => {
+            let candidate = slots
+                .iter()
+                .find(|(_, stack)| stack.item().id(&*host) == SYRINGE)
+                .and_then(|(_, stack)| syringe_data_of(stack));
+            return match candidate {
+                Some(data) if data.mob.as_deref() == Some(value.mob.as_str()) => {
+                    format!(
+                        "inert reason=syringe-low percent={}",
+                        syringe_percent(data.level)
+                    )
+                }
+                Some(data) => format!(
+                    "inert reason=syringe-mob mob={}",
+                    data.mob.as_deref().unwrap_or("none")
+                ),
+                None => "inert reason=no-syringe".to_owned(),
+            };
+        }
+    }
+    for (cell, want) in value.cells.iter().enumerate() {
+        if cell == value.syringe_index {
+            continue;
+        }
+        let Some(want) = want else { continue };
+        let found = slots.iter().find(|(slot, stack)| {
+            stack.item().id(&*host) == want.as_str()
+                && remaining.get(slot).is_some_and(|left| *left > 0)
+        });
+        match found {
+            Some((slot, stack)) => {
+                let (slot, stack) = (*slot, stack.clone());
+                module_take(&mut remaining, &mut takes, &mut grid, slot, &stack, cell);
+            }
+            None => return format!("inert reason=missing item={want}"),
+        }
+    }
+    // Room for the result is checked before anything is consumed.
+    let merge_at = slots
+        .iter()
+        .find(|(_, stack)| stack.item().id(&*host) == value.result && stack.count() < 64);
+    let empty_at = (0..36u32).find(|slot| !remaining.contains_key(slot));
+    if merge_at.is_none() && empty_at.is_none() {
+        return "inert reason=inventory-full".to_owned();
+    }
+    let Ok(kind) = Identifier::parse(RECIPE_TYPE) else {
+        return "inert reason=bad-kind".to_owned();
+    };
+    let height = value.cells.len() / value.width.max(1);
+    let input = RecipeInput::Crafting {
+        width: u32::try_from(value.width).unwrap_or(0),
+        height: u32::try_from(height).unwrap_or(0),
+        slots: grid,
+    };
+    let matched = level.recipe_for(&*host, &kind, &input);
+    let Ok(Some(matched)) = matched else {
+        return "inert reason=no-match".to_owned();
+    };
+    let output = matched.output.clone();
+    for (slot, count) in takes {
+        let Some((_, stack)) = slots.iter().find(|(at, _)| *at == slot) else {
+            continue;
+        };
+        let next = if stack.count() > count {
+            let mut shrunk = stack.clone();
+            let _ = shrunk.set_count(stack.count() - count);
+            Some(shrunk)
+        } else {
+            None
+        };
+        let _ = player.set_inventory_slot(host, slot, next);
+    }
+    match merge_at {
+        Some((slot, stack)) => {
+            let mut grown = stack.clone();
+            let _ = grown.set_count(stack.count() + output.count());
+            let _ = player.set_inventory_slot(host, *slot, Some(grown));
+        }
+        None => {
+            if let Some(slot) = empty_at {
+                let _ = player.set_inventory_slot(host, slot, Some(output));
+            }
+        }
+    }
+    format!(
+        "crafted result={}x{} mob={} percent=100",
+        value.result, value.count, value.mob
+    )
+}
+
+/// Slice 47: the screen's module list out of its saved compound (a list of
+/// `{slot, line, color, align, large}` compounds; align 0 is left).
+fn screen_modules_of(nbt: &Compound) -> Vec<Option<ScreenModule>> {
+    let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+    if let Some(Tag::List(items)) = tag(nbt, KEY_SCREEN_MODULES) {
+        for item in items {
+            if let Tag::Compound(body) = item {
+                let slot = read_int_or(body, "slot", -1);
+                if let Ok(slot) = usize::try_from(slot)
+                    && slot < SCREEN_MODULE_SLOTS
+                {
+                    modules[slot] = Some(ScreenModule {
+                        kind: match read_text(body, "kind").as_deref() {
+                            Some("redstone") => ScreenModuleKind::Redstone,
+                            Some("clock") => ScreenModuleKind::Clock,
+                            Some("counter") => ScreenModuleKind::Counter,
+                            Some("energy") => ScreenModuleKind::Energy,
+                            Some("fluid") => ScreenModuleKind::Fluid,
+                            Some("inventory") => ScreenModuleKind::Inventory,
+                            Some("machineinfo") => ScreenModuleKind::MachineInfo,
+                            Some("button") => ScreenModuleKind::Button,
+                            _ => ScreenModuleKind::Text,
+                        },
+                        line: read_text(body, "line").unwrap_or_default(),
+                        color: u32::try_from(read_int_or(body, "color", 0x00ff_ffff))
+                            .unwrap_or(0x00ff_ffff),
+                        align_left: read_int_or(body, "align", 0) == 0,
+                        large: read_flag(body, "large"),
+                        channel: read_int_or(body, "channel", REDSTONE_CHANNEL_UNSET),
+                        analog: read_flag(body, "analog"),
+                        target: match (tag(body, "x"), tag(body, "y"), tag(body, "z")) {
+                            (Some(Tag::Int(x)), Some(Tag::Int(y)), Some(Tag::Int(z))) => {
+                                Some([*x, *y, *z])
+                            }
+                            _ => None,
+                        },
+                        side: ModuleSide::from_index(read_int_or(body, "side", 0))
+                            .unwrap_or_default(),
+                        slots: [
+                            read_int_or(body, "slot1", -1),
+                            read_int_or(body, "slot2", -1),
+                            read_int_or(body, "slot3", -1),
+                            read_int_or(body, "slot4", -1),
+                        ],
+                        tag: read_int_or(body, "tag", 0),
+                        toggle: read_flag(body, "toggle"),
+                        held: read_flag(body, "held"),
+                        plus: read_flag(body, "plus"),
+                    });
+                }
+            }
+        }
+    }
+    modules
+}
+
+/// Slice 47: write the screen's module list into its saved compound.
+fn write_screen_modules(nbt: &mut Compound, modules: &[Option<ScreenModule>]) {
+    let items: Vec<Tag> = modules
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, module)| {
+            module.as_ref().map(|module| {
+                let mut body = Compound::new();
+                write_int(&mut body, "slot", i32::try_from(slot).unwrap_or(-1));
+                write_text(
+                    &mut body,
+                    "kind",
+                    match module.kind {
+                        ScreenModuleKind::Text => "text",
+                        ScreenModuleKind::Redstone => "redstone",
+                        ScreenModuleKind::Clock => "clock",
+                        ScreenModuleKind::Counter => "counter",
+                        ScreenModuleKind::Energy => "energy",
+                        ScreenModuleKind::Fluid => "fluid",
+                        ScreenModuleKind::Inventory => "inventory",
+                        ScreenModuleKind::MachineInfo => "machineinfo",
+                        ScreenModuleKind::Button => "button",
+                    },
+                );
+                write_text(&mut body, "line", &module.line);
+                write_int(&mut body, "color", module.color as i32);
+                write_int(&mut body, "align", i32::from(!module.align_left));
+                write_flag(&mut body, "large", module.large);
+                write_int(&mut body, "channel", module.channel);
+                write_flag(&mut body, "analog", module.analog);
+                if let Some(target) = module.target {
+                    write_int(&mut body, "x", target[0]);
+                    write_int(&mut body, "y", target[1]);
+                    write_int(&mut body, "z", target[2]);
+                }
+                write_int(&mut body, "side", module.side.index());
+                write_flag(&mut body, "plus", module.plus);
+                if module.kind == ScreenModuleKind::Inventory {
+                    for (index, configured) in module.slots.iter().enumerate() {
+                        write_int(
+                            &mut body,
+                            match index {
+                                0 => "slot1",
+                                1 => "slot2",
+                                2 => "slot3",
+                                _ => "slot4",
+                            },
+                            *configured,
+                        );
+                    }
+                }
+                if module.kind == ScreenModuleKind::MachineInfo {
+                    write_int(&mut body, "tag", module.tag);
+                }
+                if module.kind == ScreenModuleKind::Button {
+                    write_flag(&mut body, "toggle", module.toggle);
+                    write_flag(&mut body, "held", module.held);
+                }
+                Tag::Compound(body)
+            })
+        })
+        .collect();
+    put(nbt, KEY_SCREEN_MODULES, Tag::List(items));
+}
+
+/// Slice 47: the screen's harness readout — its module list as parsed text.
+/// Slice 51 resolves a redstone module's channel against the world's channel
+/// table (`RedstoneChannels.getOrCreateChannel(channel).getValue()`; an
+/// unknown channel is a fresh 0 channel) and prints the client's display text.
+/// Slice 52 resolves a clock module's time from the level's day time.
+/// Slice 53 resolves a counter module's count through `counter_value` (the
+/// command's lookup of the referenced counter block; `None` when it is gone).
+/// Slice 55 resolves a fluid module's amount and capacity like the energy's:
+/// per slot from `resolved_values`.
+/// Slice 56: one inventory module's resolved target read - the handler's slot
+/// count and the four configured slots' stacks (`InventoryScreenModule.
+/// getData`: `IItemHandler.getSlots()` and `getStackInSlot(slotN)`), keyed by
+/// module slot in `screen_readout`'s `inventories` list.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+struct InventoryView {
+    slots: usize,
+    stacks: [Option<(String, i32)>; 4],
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the readout carries the module list plus each resolved world value and the harness nonce"
+)]
+fn screen_readout(
+    pos: [i32; 3],
+    modules: &[Option<ScreenModule>],
+    channels: &RedstoneChannels,
+    day_time: Option<i64>,
+    counter_value: impl Fn([i32; 3]) -> Option<i32>,
+    resolved_values: &[(usize, [u32; 2])],
+    inventories: &[(usize, InventoryView)],
+    powered: bool,
+    lasthit: Option<&HitRecord>,
+    nonce: Option<&str>,
+) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for (slot, module) in modules.iter().enumerate() {
+        if let Some(module) = module {
+            parts.push(match module.kind {
+                ScreenModuleKind::Text => format!(
+                    "[{slot}]=text:\"{}\" color={:06x} align={} large={}",
+                    module.line,
+                    module.color & 0x00ff_ffff,
+                    if module.align_left { "left" } else { "other" },
+                    module.large,
+                ),
+                ScreenModuleKind::Redstone => {
+                    if module.channel == REDSTONE_CHANNEL_UNSET {
+                        // Slice 65: the block-monitor mode. An unset target
+                        // reads as upstream's invalid pos (no data, 0); the
+                        // active rule is the 64-block range check.
+                        let active = module
+                            .target
+                            .is_some_and(|target| redstone_monitor_module_active(pos, target));
+                        let value = if active {
+                            resolved_values
+                                .iter()
+                                .find(|(resolved_slot, _)| *resolved_slot == slot)
+                                .map(|(_, pair)| i32::try_from(pair[0]).unwrap_or(0))
+                                .unwrap_or(0)
+                        } else {
+                            0
+                        };
+                        let target = match module.target {
+                            Some(target) => format!("{},{},{}", target[0], target[1], target[2]),
+                            None => "none".to_owned(),
+                        };
+                        format!(
+                            "[{slot}]=redstone:channel={} target={target} side={} active={active} value={value} analog={} text={}",
+                            module.channel,
+                            module.side.name(),
+                            module.analog,
+                            redstone_module_text(value, module.analog),
+                        )
+                    } else {
+                        let value = channels.value(module.channel).unwrap_or(0);
+                        format!(
+                            "[{slot}]=redstone:channel={} value={value} analog={} text={}",
+                            module.channel,
+                            module.analog,
+                            redstone_module_text(value, module.analog),
+                        )
+                    }
+                }
+                ScreenModuleKind::Clock => {
+                    let time = day_time.map_or_else(|| "none".to_owned(), clock_module_time);
+                    format!(
+                        "[{slot}]=clock:\"{}\" time={time} text=\"{}\" large={}",
+                        module.line,
+                        day_time.map_or_else(
+                            || "none".to_owned(),
+                            |t| clock_module_text(&module.line, t)
+                        ),
+                        module.large,
+                    )
+                }
+                ScreenModuleKind::Counter => match module.target {
+                    None => format!(
+                        "[{slot}]=counter:\"{}\" target=none active=false count=invalid",
+                        module.line
+                    ),
+                    Some(target) => {
+                        // Slice 61: the plus module is active whatever the
+                        // distance (upstream's validate answers withActive(true)
+                        // for isPlus before the range check).
+                        let active = if module.plus {
+                            counterplus_module_active()
+                        } else {
+                            counter_module_active(pos, target)
+                        };
+                        let plus = if module.plus { " plus=true" } else { "" };
+                        // Upstream's client shows 0 when getData is null
+                        // (inactive, unloaded or not a counter) and <invalid>
+                        // only for an unset position.
+                        let count = if active {
+                            counter_value(target).unwrap_or(0).to_string()
+                        } else {
+                            "0".to_owned()
+                        };
+                        format!(
+                            "[{slot}]=counter:\"{}\" target={},{},{}{plus} active={active} count={count}",
+                            module.line, target[0], target[1], target[2]
+                        )
+                    }
+                },
+                ScreenModuleKind::Energy => match module.target {
+                    None => format!(
+                        "[{slot}]=energy:\"{}\" target=none active=false amount=invalid",
+                        module.line
+                    ),
+                    Some(target) => {
+                        // Slice 59: the plus module is active whatever the
+                        // distance (upstream's validate answers withActive(true)
+                        // for isPlus before the range check).
+                        let active = if module.plus {
+                            energyplus_module_active()
+                        } else {
+                            energy_module_active(pos, target)
+                        };
+                        let plus = if module.plus { " plus=true" } else { "" };
+                        let resolved = if active {
+                            resolved_values
+                                .iter()
+                                .find(|(resolved_slot, _)| *resolved_slot == slot)
+                                .map(|(_, value)| *value)
+                        } else {
+                            None
+                        };
+                        // Upstream's client shows 0 when getData is null
+                        // (inactive, unloaded or not an energy block) and
+                        // <invalid> only for an unset position.
+                        match resolved {
+                            Some([amount, max]) => format!(
+                                "[{slot}]=energy:\"{}\" target={},{},{} side={}{plus} active={active} amount={amount} max={max}",
+                                module.line,
+                                target[0],
+                                target[1],
+                                target[2],
+                                module.side.name(),
+                            ),
+                            None => format!(
+                                "[{slot}]=energy:\"{}\" target={},{},{} side={}{plus} active={active} amount=0 max=0",
+                                module.line,
+                                target[0],
+                                target[1],
+                                target[2],
+                                module.side.name(),
+                            ),
+                        }
+                    }
+                },
+                ScreenModuleKind::Fluid => match module.target {
+                    None => format!(
+                        "[{slot}]=fluid:\"{}\" target=none active=false amount=invalid",
+                        module.line
+                    ),
+                    Some(target) => {
+                        // Slice 60: the plus module is active whatever the
+                        // distance (upstream's validate answers withActive(true)
+                        // for isPlus before the range check).
+                        let active = if module.plus {
+                            fluidplus_module_active()
+                        } else {
+                            fluid_module_active(pos, target)
+                        };
+                        let plus = if module.plus { " plus=true" } else { "" };
+                        let resolved = if active {
+                            resolved_values
+                                .iter()
+                                .find(|(resolved_slot, _)| *resolved_slot == slot)
+                                .map(|(_, value)| *value)
+                        } else {
+                            None
+                        };
+                        // Upstream's client shows 0 when getData is null
+                        // (inactive, unloaded or not a fluid block) and
+                        // <invalid> only for an unset position.
+                        match resolved {
+                            Some([amount, max]) => format!(
+                                "[{slot}]=fluid:\"{}\" target={},{},{}{plus} active={active} amount={amount} max={max}",
+                                module.line, target[0], target[1], target[2],
+                            ),
+                            None => format!(
+                                "[{slot}]=fluid:\"{}\" target={},{},{}{plus} active={active} amount=0 max=0",
+                                module.line, target[0], target[1], target[2],
+                            ),
+                        }
+                    }
+                },
+                ScreenModuleKind::Inventory => match module.target {
+                    None => format!("[{slot}]=inventory:target=none active=false slots=invalid"),
+                    Some(target) => {
+                        // Slice 62: the plus module is active whatever the
+                        // distance (upstream's validate answers withActive(true)
+                        // for isPlus before the range check).
+                        let active = if module.plus {
+                            inventoryplus_module_active()
+                        } else {
+                            inventory_module_active(pos, target)
+                        };
+                        let plus = if module.plus { " plus=true" } else { "" };
+                        let empty = InventoryView::default();
+                        // Upstream's client shows no stacks when getData is
+                        // null (inactive, unloaded or not a container).
+                        let view = if active {
+                            inventories
+                                .iter()
+                                .find(|(resolved_slot, _)| *resolved_slot == slot)
+                                .map_or(&empty, |(_, view)| view)
+                        } else {
+                            &empty
+                        };
+                        let mut text = format!(
+                            "[{slot}]=inventory:target={},{},{}{plus} active={active} slots={}",
+                            target[0], target[1], target[2], view.slots
+                        );
+                        for (cell, stack) in view.stacks.iter().enumerate() {
+                            text.push(' ');
+                            text.push_str(&inventory_cell(module.slots[cell], stack.as_ref()));
+                        }
+                        text
+                    }
+                },
+                ScreenModuleKind::MachineInfo => match module.target {
+                    None => format!(
+                        "[{slot}]=machineinfo:\"{}\" target=none active=false tag={} value=\"<invalid>\" energy=0 max=0 progress=0",
+                        module.line, module.tag
+                    ),
+                    Some(target) => {
+                        let active = machineinfo_module_active(pos, target);
+                        let resolved = if active {
+                            resolved_values
+                                .iter()
+                                .find(|(resolved_slot, _)| *resolved_slot == slot)
+                                .map(|(_, value)| *value)
+                        } else {
+                            None
+                        };
+                        let [amount, max] = resolved.unwrap_or([0, 0]);
+                        // Upstream's client shows "<invalid>" when getData is
+                        // null (inactive, unloaded or not a machine) and the
+                        // tag's own string otherwise ("[BAD TAG]" included).
+                        let value = if resolved.is_some() {
+                            machineinfo_value(module.tag, amount, max)
+                        } else {
+                            "<invalid>".to_owned()
+                        };
+                        format!(
+                            "[{slot}]=machineinfo:\"{}\" target={},{},{} active={active} tag={} value=\"{value}\" energy={amount} max={max} progress={}",
+                            module.line,
+                            target[0],
+                            target[1],
+                            target[2],
+                            module.tag,
+                            machineinfo_progress(amount, max),
+                        )
+                    }
+                },
+                ScreenModuleKind::Button => {
+                    let value = channels.value(module.channel).unwrap_or(0);
+                    let state = match button_module_state(channels, module) {
+                        Some(true) => "on",
+                        Some(false) => "off",
+                        None => "none",
+                    };
+                    format!(
+                        "[{slot}]=button:\"{}\" channel={} toggle={} held={} value={value} state={state}",
+                        module.line, module.channel, module.toggle, module.held,
+                    )
+                }
+            });
+        }
+    }
+    let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+    let list = parts
+        .iter()
+        .fold(String::new(), |acc, part| format!("{acc} {part}"));
+    let hit = lasthit.map_or_else(String::new, |hit| {
+        format!(" lasthit={:?}@{:?} count={}", hit.from, hit.face, hit.count)
+    });
+    format!(
+        "/rftoolsutility: screen at {pos:?}: modules={} powered={powered}{list}{hit}{suffix}",
+        parts.len()
+    )
+}
+
+/// Slice 58/64: write a button module into the screen at `pos` and press it - the GUI-less
+/// equivalent of inserting the module into a screen slot and clicking the button. The channel
+/// table the press writes is the screen's saved one (slice 18). Shared by `screen-button`
+/// (explicit channel/toggle/line) and `screen-button-held` (the held module's own data).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the command's fields plus the screen position and the readout nonce"
+)]
+fn press_screen_button(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    slot: i32,
+    channel: i32,
+    toggle: bool,
+    line: &str,
+    nonce: Option<&str>,
+    command: &str,
+) -> Flow {
+    let Some(entity) = machine_at(&*host, level, pos, SCREEN) else {
+        feedback(host, "No screen there.");
+        return Flow::Cancel;
+    };
+    let Some(mut data) = entity.data(&*host) else {
+        feedback(host, "No screen there.");
+        return Flow::Cancel;
+    };
+    let mut modules = screen_modules_of(&data);
+    let slot_usize = usize::try_from(slot).unwrap_or(usize::MAX);
+    match screen_set_button(&mut modules, slot_usize, channel, toggle, line) {
+        Ok(()) => {
+            // The GUI-less press: the module's own mouse click on the channel
+            // table this screen's save persists (slice 18).
+            let mut channels = load_channels(&*host);
+            let pressed = match modules.get_mut(slot_usize) {
+                Some(Some(module)) => button_press(&mut channels, module),
+                _ => Err("no module there".to_owned()),
+            };
+            if let Err(error) = pressed {
+                let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+                feedback(
+                    host,
+                    &format!("/rftoolsutility: {command} refused: {error}{suffix}"),
+                );
+                return Flow::Cancel;
+            }
+            save_channels(&*host, &channels);
+            let powered = read_flag(&data, KEY_SCREEN_POWERED);
+            let lasthit = screen_lasthit_of(&data);
+            let day_time = level.day_time(&*host);
+            write_screen_modules(&mut data, &modules);
+            let _ = entity.replace_data(host, data);
+            let resolved = resolved_modules(host, level, pos, &modules);
+            let inventories = resolved_inventories(host, level, pos, &modules);
+            let line = screen_readout(
+                pos,
+                &modules,
+                &channels,
+                day_time,
+                |target| counter_at(&*host, level, target),
+                &resolved,
+                &inventories,
+                powered,
+                lasthit.as_ref(),
+                nonce,
+            );
+            feedback(host, &line);
+        }
+        Err(error) => {
+            let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+            feedback(
+                host,
+                &format!("/rftoolsutility: {command} refused: {error}{suffix}"),
+            );
+        }
+    }
+    Flow::Cancel
+}
+
+/// Slice 53: the counter count a screen module resolves at `target` - the
+/// referenced counter block's running current, or `None` when no counter
+/// stands there (upstream's `getData` null, which the client renders as 0).
+fn counter_at(host: &dyn Host, level: LevelRef, target: [i32; 3]) -> Option<i32> {
+    machine_at(host, level, target, COUNTER)
+        .and_then(|entity| entity.data(host))
+        .map(|nbt| counter_data(&nbt).current)
+}
+
+/// Slice 54: the energy a screen module resolves at `target` through `side` -
+/// the target block's `ENERGY` capability (upstream's `EnergyTools.
+/// isEnergyTE` then `getEnergyLevelMulti`), as [amount, capacity]; `None` when
+/// no provider answers there (upstream's `getData` null, which the client
+/// renders as 0).
+fn energy_at(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    target: [i32; 3],
+    side: Option<Direction>,
+) -> Option<[u32; 2]> {
+    let handler = level.capability(host, &ENERGY, target, side)?;
+    Some([handler.amount(host), handler.capacity(host)])
+}
+
+/// Slice 54: every active energy module's resolved [amount, capacity], keyed
+/// by slot. Inactive modules (beyond 64 blocks) are skipped, as upstream's
+/// `getData` returns null for them. Slice 57 resolves the machine information
+/// modules here too - the same `ENERGY` capability, but with no side, as
+/// upstream's machine-info `getData` passes null (the crafter's buffer answers
+/// every side).
+fn resolved_energy(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    screen_pos: [i32; 3],
+    modules: &[Option<ScreenModule>],
+) -> Vec<(usize, [u32; 2])> {
+    let mut values = Vec::new();
+    for (slot, module) in modules.iter().enumerate() {
+        let Some(module) = module else { continue };
+        if !matches!(
+            module.kind,
+            ScreenModuleKind::Energy | ScreenModuleKind::MachineInfo
+        ) {
+            continue;
+        }
+        let Some(target) = module.target else {
+            continue;
+        };
+        let active = match module.kind {
+            ScreenModuleKind::MachineInfo => machineinfo_module_active(screen_pos, target),
+            // Slice 59: a plus energy module is active whatever the distance.
+            ScreenModuleKind::Energy if module.plus => energyplus_module_active(),
+            _ => energy_module_active(screen_pos, target),
+        };
+        if !active {
+            continue;
+        }
+        let side = match module.kind {
+            ScreenModuleKind::MachineInfo => None,
+            _ => Some(side_direction(module.side)),
+        };
+        if let Some(value) = energy_at(host, level, target, side) {
+            values.push((slot, value));
+        }
+    }
+    values
+}
+
+/// Slice 55: the fluid a screen module resolves at `target` - the target
+/// block's `FLUIDS` capability, unsided like upstream's
+/// `getFluidCapabilitySafe(te)` - as tank 0's [amount, capacity]
+/// (`FluidBarScreenModule.getData` reads `getFluidInTank(0)` and
+/// `getTankCapacity(0)`); `None` when no provider answers there or it has no
+/// tank (upstream's `getData` null, which the client renders as 0).
+fn fluid_at(host: &mut dyn ServerHost, level: LevelRef, target: [i32; 3]) -> Option<[u32; 2]> {
+    let handler = level.capability(host, &FLUIDS, target, None)?;
+    if handler.size(host) == 0 {
+        return None;
+    }
+    let amount = handler.amount(host, 0);
+    // The pin asks capacity per resource, so an empty tank (which names none)
+    // reads max 0 where upstream's getTankCapacity(0) would still answer the
+    // tank's size. Recorded in notes.md.
+    let max = handler
+        .resource(host, 0)
+        .map_or(0, |resource| handler.capacity(host, 0, &resource));
+    Some([amount, max])
+}
+
+/// Slice 55: every active fluid module's resolved [amount, capacity], keyed
+/// by slot. Inactive modules (beyond 64 blocks) are skipped, as upstream's
+/// `getData` returns null for them.
+fn resolved_fluids(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    screen_pos: [i32; 3],
+    modules: &[Option<ScreenModule>],
+) -> Vec<(usize, [u32; 2])> {
+    let mut values = Vec::new();
+    for (slot, module) in modules.iter().enumerate() {
+        let Some(module) = module else { continue };
+        if module.kind != ScreenModuleKind::Fluid {
+            continue;
+        }
+        let Some(target) = module.target else {
+            continue;
+        };
+        // Slice 60: a plus fluid module is active whatever the distance.
+        let active = if module.plus {
+            fluidplus_module_active()
+        } else {
+            fluid_module_active(screen_pos, target)
+        };
+        if !active {
+            continue;
+        }
+        if let Some(value) = fluid_at(host, level, target) {
+            values.push((slot, value));
+        }
+    }
+    values
+}
+
+/// Slice 55/65: every screen module's world-resolved values by slot - the
+/// energy and fluid modules' `[amount, capacity]` pairs and the redstone
+/// block-monitor's `[signal, 0]` (a slot holds one module kind, so the kind
+/// decides how the pair is read).
+fn resolved_modules(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    screen_pos: [i32; 3],
+    modules: &[Option<ScreenModule>],
+) -> Vec<(usize, [u32; 2])> {
+    let mut values = resolved_energy(host, level, screen_pos, modules);
+    values.extend(resolved_fluids(host, level, screen_pos, modules));
+    values.extend(resolved_redstones(host, level, screen_pos, modules));
+    values
+}
+
+/// Slice 65: every active block-monitor module's signal, keyed by slot
+/// (`RedstoneScreenModule.getData` with channel -1: the block beside the target
+/// on the module's side, asked for the signal toward the target). The signal
+/// rides the first cell of the shared pair; the second stays 0.
+fn resolved_redstones(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    screen_pos: [i32; 3],
+    modules: &[Option<ScreenModule>],
+) -> Vec<(usize, [u32; 2])> {
+    let mut values = Vec::new();
+    for (slot, module) in modules.iter().enumerate() {
+        let Some(module) = module else { continue };
+        if module.kind != ScreenModuleKind::Redstone || module.channel != REDSTONE_CHANNEL_UNSET {
+            continue;
+        }
+        let Some(target) = module.target else {
+            continue;
+        };
+        if !redstone_monitor_module_active(screen_pos, target) {
+            continue;
+        }
+        let (query_pos, query_side) = redstone_monitor_query(target, module.side);
+        let value = level
+            .signal(&*host, query_pos, side_direction(query_side))
+            .unwrap_or(0);
+        values.push((slot, [u32::try_from(value).unwrap_or(0), 0]));
+    }
+    values
+}
+
+/// Slice 56: every active inventory module's resolved container read, keyed by
+/// slot. Inactive modules (beyond 64 blocks) are skipped, as upstream's
+/// `getData` returns null for them; a target with no item handler is skipped
+/// too, which the readout renders as a 0-slot view.
+fn resolved_inventories(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    screen_pos: [i32; 3],
+    modules: &[Option<ScreenModule>],
+) -> Vec<(usize, InventoryView)> {
+    let mut values = Vec::new();
+    for (slot, module) in modules.iter().enumerate() {
+        let Some(module) = module else { continue };
+        if module.kind != ScreenModuleKind::Inventory {
+            continue;
+        }
+        let Some(target) = module.target else {
+            continue;
+        };
+        // Slice 62: a plus inventory module is active whatever the distance.
+        let active = if module.plus {
+            inventoryplus_module_active()
+        } else {
+            inventory_module_active(screen_pos, target)
+        };
+        if !active {
+            continue;
+        }
+        // Upstream reads the block entity's item capability with no side
+        // (`CapabilityTools.getItemCapabilitySafe(te)`); the pin's unsided
+        // lookup is the container as one side reaches it, all slots for a mod
+        // block's `ModContainer`.
+        let Some(handler) = level.capability(host, &ITEMS, target, None) else {
+            continue;
+        };
+        let size = handler.size(host);
+        let mut stacks: [Option<(String, i32)>; 4] = Default::default();
+        for (cell, configured) in module.slots.iter().enumerate() {
+            let Some(index) = inventory_slot_index(*configured, size) else {
+                continue;
+            };
+            if let Some(resource) = handler.resource(host, index) {
+                stacks[cell] = Some((
+                    resource.item().id(&*host),
+                    handler.amount(host, index) as i32,
+                ));
+            }
+        }
+        values.push((
+            slot,
+            InventoryView {
+                slots: size,
+                stacks,
+            },
+        ));
+    }
+    values
+}
+
+/// Slice 56: one inventory module cell as the readout prints it - the stack a
+/// configured slot shows (`[3]=minecraft:oak_planks x1`) or the empty cell.
+fn inventory_cell(index: i32, stack: Option<&(String, i32)>) -> String {
+    match stack {
+        Some((id, count)) => format!("[{index}]={id} x{count}"),
+        None => format!("[{index}]=-"),
+    }
+}
+
+/// Slice 54: the pin `Direction` a saved module side names (the two enums
+/// share the pin's six faces).
+fn side_direction(side: ModuleSide) -> Direction {
+    match side {
+        ModuleSide::Down => Direction::Down,
+        ModuleSide::Up => Direction::Up,
+        ModuleSide::North => Direction::North,
+        ModuleSide::South => Direction::South,
+        ModuleSide::West => Direction::West,
+        ModuleSide::East => Direction::East,
+    }
+}
+
+/// Slice 47: the screen's block-entity part. The subset carries no tick and
+/// no menu (modules are written by harness command, the buffer precedent);
+/// the part exists so the block entity type carries its saved modules.
+struct ScreenPart;
+
+#[mod_api::horizon_part]
+impl BlockPart for ScreenPart {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for ScreenPart {}
+
+/// Slice 48: the controller's connected-screen list out of its saved
+/// compound (a list of `{x, y, z}` compounds; upstream persists parallel
+/// screensx/y/z arrays with the same semantics).
+fn controller_screens_of(nbt: &Compound) -> Vec<[i32; 3]> {
+    let mut screens = Vec::new();
+    if let Some(Tag::List(items)) = tag(nbt, KEY_CONTROLLER_SCREENS) {
+        for item in items {
+            if let Tag::Compound(body) = item {
+                screens.push([
+                    read_int_or(body, "x", 0),
+                    read_int_or(body, "y", 0),
+                    read_int_or(body, "z", 0),
+                ]);
+            }
+        }
+    }
+    screens
+}
+
+/// Slice 48: write the controller's connected-screen list into its compound.
+fn write_controller_screens(nbt: &mut Compound, screens: &[[i32; 3]]) {
+    let items: Vec<Tag> = screens
+        .iter()
+        .map(|pos| {
+            let mut body = Compound::new();
+            write_int(&mut body, "x", pos[0]);
+            write_int(&mut body, "y", pos[1]);
+            write_int(&mut body, "z", pos[2]);
+            Tag::Compound(body)
+        })
+        .collect();
+    put(nbt, KEY_CONTROLLER_SCREENS, Tag::List(items));
+}
+
+/// Slice 48: the controller's harness readout — stored energy and its list.
+fn screen_controller_readout(
+    pos: [i32; 3],
+    energy: i32,
+    screens: &[[i32; 3]],
+    nonce: Option<&str>,
+) -> String {
+    let list = screens
+        .iter()
+        .fold(String::new(), |acc, screen| format!("{acc} {screen:?}"));
+    let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+    format!(
+        "/rftoolsutility: screen-controller at {pos:?}: energy={energy}/{CONTROLLER_CAPACITY} screens={}{list}{suffix}",
+        screens.len()
+    )
+}
+
+/// Slice 48: the controller's energy domain (`GenericEnergyStorage(this, true,
+/// 60000, 1000)` upstream): fill only, every face, the `energy` int.
+fn screen_controller_energy() -> ModEnergyBuffer {
+    ModEnergyBuffer {
+        capacity: CONTROLLER_CAPACITY,
+        max_insert: 1000,
+        max_extract: 0,
+        insert_faces: [true; 6],
+        extract_faces: [false; 6],
+    }
+}
+
+/// Slice 48: the controller's 20-tick pass (`tickServer`): resolve each
+/// linked screen's module cost, power what fits in link order, consume the
+/// total once, prune screens that are gone, and write each screen's
+/// powered flag (the beamer's neighbour-BE write precedent).
+fn screen_controller_tick(host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+    let Some(level) = ticking_level(&*host) else {
+        return;
+    };
+    let Some(time) = level.game_time(&*host) else {
+        return;
+    };
+    if time.rem_euclid(20) != 0 {
+        return;
+    }
+    let energy = read_int_or(&event.entity.nbt, KEY_ENERGY, 0).clamp(0, CONTROLLER_CAPACITY);
+    let linked = controller_screens_of(&event.entity.nbt);
+    let mut kept: Vec<[i32; 3]> = Vec::new();
+    let mut costs: Vec<i32> = Vec::new();
+    let mut entities: Vec<BlockEntityRef> = Vec::new();
+    for screen_pos in linked {
+        if let Some(entity) = machine_at(&*host, level, screen_pos, SCREEN)
+            && let Some(data) = entity.data(&*host)
+        {
+            costs.push(screen_pass_cost(&screen_modules_of(&data)));
+            kept.push(screen_pos);
+            entities.push(entity);
+        }
+    }
+    let (remaining, powered) = controller_pass(energy, &costs);
+    write_int(&mut event.entity.nbt, KEY_ENERGY, remaining);
+    write_controller_screens(&mut event.entity.nbt, &kept);
+    for (entity, on) in entities.iter().zip(&powered) {
+        if let Some(mut data) = entity.data(&*host) {
+            write_flag(&mut data, KEY_SCREEN_POWERED, *on);
+            let _ = entity.replace_data(host, data);
+        }
+    }
+}
+
+/// Slice 48: the screen controller's part (ticking; the pass above).
+struct ScreenControllerPart;
+
+#[mod_api::horizon_part]
+impl BlockPart for ScreenControllerPart {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for ScreenControllerPart {
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        screen_controller_tick(host, event);
+    }
+}
+
+/// Slice 49: one hit forwarded to a screen (`ScreenHitBlock.doAttack`):
+/// the hitblock it came from, the face struck, and how many hits landed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct HitRecord {
+    from: [i32; 3],
+    face: [i32; 3],
+    count: i32,
+}
+
+/// Slice 49: the screen's last forwarded hit out of its saved compound.
+fn screen_lasthit_of(nbt: &Compound) -> Option<HitRecord> {
+    let Tag::Compound(body) = tag(nbt, KEY_SCREEN_LASTHIT)? else {
+        return None;
+    };
+    Some(HitRecord {
+        from: [
+            read_int_or(body, "x", 0),
+            read_int_or(body, "y", 0),
+            read_int_or(body, "z", 0),
+        ],
+        face: [
+            read_int_or(body, "fx", 0),
+            read_int_or(body, "fy", 0),
+            read_int_or(body, "fz", 0),
+        ],
+        count: read_int_or(body, "count", 0),
+    })
+}
+
+/// Slice 49: write the screen's last forwarded hit into its saved compound.
+fn write_screen_lasthit(nbt: &mut Compound, hit: &HitRecord) {
+    let mut body = Compound::new();
+    write_int(&mut body, "x", hit.from[0]);
+    write_int(&mut body, "y", hit.from[1]);
+    write_int(&mut body, "z", hit.from[2]);
+    write_int(&mut body, "fx", hit.face[0]);
+    write_int(&mut body, "fy", hit.face[1]);
+    write_int(&mut body, "fz", hit.face[2]);
+    write_int(&mut body, "count", hit.count);
+    put(nbt, KEY_SCREEN_LASTHIT, Tag::Compound(body));
+}
+
+/// Slice 49: the hitblock's stored offset (`dx/dy/dz`, upstream defaults 0).
+fn hitblock_offset_of(nbt: &Compound) -> [i32; 3] {
+    [
+        read_int_or(nbt, "dx", 0),
+        read_int_or(nbt, "dy", 0),
+        read_int_or(nbt, "dz", 0),
+    ]
+}
+
+/// Slice 49: the hitblock harness readout — its stored offset and hit count.
+fn hitblock_readout(pos: [i32; 3], offset: [i32; 3], hits: i32, nonce: Option<&str>) -> String {
+    let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+    format!(
+        "/rftoolsutility: hitblock at {pos:?}: dx={} dy={} dz={} hits={hits}{suffix}",
+        offset[0], offset[1], offset[2]
+    )
+}
+
+/// Slice 49: the hitblock's part. No tick and no menu (the offset is written
+/// by harness command, the count by the forwarding handler below).
+struct HitblockPart;
+
+#[mod_api::horizon_part]
+impl BlockPart for HitblockPart {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for HitblockPart {}
+
+/// Slice 50: the screen reference a link/tablet stack carries, out of its
+/// `screenlink_data` compound (`None` when unlinked).
+fn tablet_link_of(stack: &ItemStack) -> Option<TabletLink> {
+    let patch = stack.components().map(|components| components.as_nbt())?;
+    let Tag::Compound(body) = tag(patch, SCREENLINK_COMPONENT)? else {
+        return None;
+    };
+    tablet_link_of_body(body)
+}
+
+/// Slice 50: the reference out of its compound body alone.
+fn tablet_link_of_body(body: &Compound) -> Option<TabletLink> {
+    Some(TabletLink {
+        dimension: read_text(body, "dim")?,
+        pos: read_pos(body, "pos")?,
+    })
+}
+
+/// Slice 50: the compound body a link writes (empty when unlinked).
+fn tablet_link_body(link: Option<&TabletLink>) -> Compound {
+    let mut body = Compound::new();
+    if let Some(link) = link {
+        write_text(&mut body, "dim", &link.dimension);
+        write_pos(&mut body, "pos", link.pos);
+    }
+    body
+}
+
+/// Slice 50: write the screen reference onto a stack as its component patch
+/// (an empty body clears it, upstream's `clearPositionInModule`).
+fn write_tablet_link(stack: &mut ItemStack, link: Option<&TabletLink>) {
+    let mut patch = Compound::new();
+    put(
+        &mut patch,
+        SCREENLINK_COMPONENT,
+        Tag::Compound(tablet_link_body(link)),
+    );
+    let _ = stack.apply_components(&patch);
+}
+
+/// Slice 50: the tablet harness readout — the referenced screen and its
+/// first text line, or `none` when unlinked.
+fn tablet_readout(link: Option<&TabletLink>, line: Option<&str>, nonce: Option<&str>) -> String {
+    let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+    match link {
+        Some(link) => format!(
+            "/rftoolsutility: tablet screen={}@{:?} line={}{suffix}",
+            link.dimension,
+            link.pos,
+            line.unwrap_or("none"),
+        ),
+        None => format!("/rftoolsutility: tablet screen=none{suffix}"),
+    }
+}
+
+/// Slice 50: the held tablet or link item (main hand first, then offhand —
+/// upstream's tablet contains the link item; here either held item carrying
+/// the component resolves, recorded deviation).
+fn held_tablet(host: &dyn ServerHost, player: PlayerRef) -> Option<(Hand, ItemStack)> {
+    [Hand::Main, Hand::Off].into_iter().find_map(|hand| {
+        let held = host
+            .living(player.entity())
+            .and_then(|living| living.hand_item(host, hand))?;
+        let id = held.item().id(host);
+        (id == TABLET || id == SCREEN_LINK).then_some((hand, held))
+    })
+}
+
+/// Slice 50: the first text line of the screen a tablet reference resolves
+/// to in its dimension (cross-level read, the analyzer precedent).
+fn tablet_screen_line(host: &dyn ServerHost, link: &TabletLink) -> Option<String> {
+    let level = level_of(host, &link.dimension)?;
+    let entity = machine_at(host, level, link.pos, SCREEN)?;
+    let data = entity.data(host)?;
+    tablet_first_line(&screen_modules_of(&data))
+}
+
+/// Slice 50: the screen-link item's part (`ScreenLinkItem.useOn:140-163`):
+/// a click on a screen stores that screen's reference on the stack (through
+/// the deferred hand queue, the probe precedent); any other block clears it.
+struct ScreenLinkPart;
+
+#[mod_api::horizon_part]
+impl ItemPart for ScreenLinkPart {
+    fn use_on(&self, host: HostSide, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else {
+            return None;
+        };
+        let player = host.player(event.player)?;
+        let Some(level) = player.level(&*host) else {
+            return Some(InteractionResult::Pass);
+        };
+        let link = if machine_at(&*host, level, event.pos, SCREEN).is_some() {
+            level.dimension().id(&*host).map(|dimension| TabletLink {
+                dimension,
+                pos: event.pos,
+            })
+        } else {
+            None
+        };
+        let mut next = event.stack.clone();
+        write_tablet_link(&mut next, link.as_ref());
+        queue_porter_stack(host, player, event.hand, event.stack.clone(), next);
+        Some(InteractionResult::Success)
+    }
+}
+
 /// The teleport probe's ItemPart (`TeleportProbeItem`). Upstream's `use`
 /// opens the receiver-list GUI on the client (`GuiTeleportProbe`, fed by
 /// `PacketGetAllReceivers` from the destination registry this port does not
@@ -5103,19 +6886,188 @@ fn is_fluid_container(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand) 
 // The environmental controller (slice 20): its block entity, its area tick and its readout
 // ---------------------------------------------------------------------------
 
-/// The jar's `rftoolsutility:syringe` recipe serializes a module recipe. The port carries the
-/// regeneration module's file verbatim; the syringe item landed in slice 43, but
-/// `module_template` is not carried and no headless grid-craft drive exists, so the kind stays
-/// registered as a **data table** (like `rftoolsutility:spawner`) — without it the game
-/// crashes on load with "unregistered recipe serializer rftoolsutility:syringe". No grid matches or
-/// assembles it: the harness gives the module, as it gives every machine block. The recipe's
-/// consumption rule (its mob at percent ≥ 100) is [`syringe_matches_recipe`] in the runtime.
+/// The jar's `rftoolsutility:syringe` recipe serializes a module recipe
+/// (`SyringeBasedRecipe`, slice 46): a shaped pattern whose syringe cell must
+/// hold a syringe of the recipe's mob at percent ≥ 100
+/// (`SyringeBasedRecipe.matches:62-80`). The kind used to stay inert because
+/// `module_template` was not carried and no grid drive existed; both landed
+/// in slice 46 (the drive is `/rftoolsutility module-craft`, below). Tag
+/// cells (blindness's `c:dyes/black`) are carried as `tag:<id>` markers the
+/// grid ids never equal, so that one recipe cannot match here — `matches`
+/// has no host to expand tags (recorded sub-block in the slice-46 gate).
 #[derive(Clone, Debug, PartialEq, mod_api::Wire)]
 struct SyringeValue {
+    mob: String,
+    syringe_index: usize,
     result: String,
+    count: u32,
+    width: usize,
+    cells: Vec<Option<String>>,
 }
 
-struct SyringeRecipeKind;
+/// Decode one carried `rftoolsutility:syringe` recipe file (the shape
+/// `SyringeRecipeSerializer` writes upstream: group/pattern/result/mob/
+/// syringe). Shared by the kind and the module-craft command.
+fn decode_syringe_value(json: &str) -> Result<SyringeValue, String> {
+    use mod_api::serde_json::Value;
+    let value: Value = mod_api::serde_json::from_str(json).map_err(|e| e.to_string())?;
+    let mob = value
+        .get("mob")
+        .and_then(Value::as_str)
+        .ok_or("a syringe recipe needs its mob")?
+        .to_owned();
+    let syringe_index = value
+        .get("syringe")
+        .and_then(Value::as_u64)
+        .ok_or("a syringe recipe needs its syringe index")? as usize;
+    let result_obj = value
+        .get("result")
+        .ok_or("a syringe recipe needs its result")?;
+    let result = result_obj
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or("a syringe recipe result needs an id")?
+        .to_owned();
+    let count = result_obj.get("count").and_then(Value::as_u64).unwrap_or(1) as u32;
+    let pattern = value
+        .get("pattern")
+        .ok_or("a syringe recipe needs its pattern")?;
+    let Some(rows) = pattern.get("pattern").and_then(Value::as_array) else {
+        return Err("a syringe recipe pattern needs its rows".to_owned());
+    };
+    let key_obj = pattern
+        .get("key")
+        .ok_or("a syringe recipe pattern needs its key")?;
+    let mut key: std::collections::BTreeMap<char, String> = std::collections::BTreeMap::new();
+    if let Some(map) = key_obj.as_object() {
+        for (ch, ingredient) in map {
+            let id = ingredient
+                .get("item")
+                .and_then(Value::as_str)
+                .map_or_else(
+                    || {
+                        ingredient
+                            .get("tag")
+                            .and_then(Value::as_str)
+                            .map(|tag| format!("tag:{tag}"))
+                    },
+                    |item| Some(item.to_owned()),
+                )
+                .ok_or_else(|| format!("syringe recipe key {ch} names no item or tag"))?;
+            let mut chars = ch.chars();
+            let symbol = chars.next().ok_or("empty syringe recipe key")?;
+            if chars.next().is_some() {
+                return Err(format!("syringe recipe key {ch} is not one character"));
+            }
+            key.insert(symbol, id);
+        }
+    }
+    let width = rows
+        .iter()
+        .map(|row| row.as_str().map_or(0, |line| line.chars().count()))
+        .max()
+        .unwrap_or(0);
+    let height = rows.len();
+    let mut cells: Vec<Option<String>> = Vec::with_capacity(width * height);
+    for row in rows {
+        let line = row
+            .as_str()
+            .ok_or("a syringe recipe pattern row is not text")?;
+        let mut chars = line.chars();
+        for _ in 0..width {
+            cells.push(match chars.next() {
+                None | Some(' ') => None,
+                Some(symbol) => Some(
+                    key.get(&symbol)
+                        .ok_or_else(|| format!("syringe recipe pattern names no key for {symbol}"))?
+                        .clone(),
+                ),
+            });
+        }
+    }
+    Ok(SyringeValue {
+        mob,
+        syringe_index,
+        result,
+        count,
+        width,
+        cells,
+    })
+}
+
+/// Every item id a carried syringe recipe can name (pattern cells and
+/// results, from the jar's 16 files), resolved to keys at registration —
+/// a craft-time match takes no host (the refinedstorage `UpgradeKind`
+/// pattern).
+const SYRINGE_KIND_ITEMS: &[&str] = &[
+    "minecraft:golden_apple",
+    "minecraft:redstone",
+    "minecraft:feather",
+    "minecraft:ender_pearl",
+    "minecraft:glowstone",
+    "minecraft:quartz",
+    "minecraft:poisonous_potato",
+    "minecraft:rotten_flesh",
+    "minecraft:string",
+    "minecraft:powered_rail",
+    "minecraft:cactus",
+    "minecraft:iron_block",
+    "minecraft:prismarine_shard",
+    "minecraft:ghast_tear",
+    "rftoolsbase:infused_enderpearl",
+    "rftoolsutility:syringe",
+    "rftoolsutility:module_template",
+    "rftoolsutility:moduleplus_template",
+    "rftoolsutility:blindness_module",
+    "rftoolsutility:featherfalling_module",
+    "rftoolsutility:flight_module",
+    "rftoolsutility:glowing_module",
+    "rftoolsutility:haste_module",
+    "rftoolsutility:luck_module",
+    "rftoolsutility:nightvision_module",
+    "rftoolsutility:noteleport_module",
+    "rftoolsutility:peaceful_module",
+    "rftoolsutility:poison_module",
+    "rftoolsutility:regeneration_module",
+    "rftoolsutility:saturation_module",
+    "rftoolsutility:slowness_module",
+    "rftoolsutility:speed_module",
+    "rftoolsutility:waterbreathing_module",
+    "rftoolsutility:weakness_module",
+];
+
+struct SyringeRecipeKind {
+    keys: Vec<(&'static str, ItemKey)>,
+}
+
+impl SyringeRecipeKind {
+    fn key(&self, id: &str) -> Option<ItemKey> {
+        self.keys
+            .iter()
+            .find(|(name, _)| *name == id)
+            .map(|(_, key)| *key)
+    }
+
+    fn id_of(&self, key: ItemKey) -> Option<&'static str> {
+        self.keys
+            .iter()
+            .find(|(_, known)| *known == key)
+            .map(|(name, _)| *name)
+    }
+
+    /// The grid's cells as ids; a cell holding an item the kind does not name
+    /// ends the whole answer (an unknown item is never an empty cell).
+    fn grid_ids(&self, grid: &CraftingGrid) -> Option<Vec<Option<&'static str>>> {
+        let mut ids = Vec::with_capacity(grid.cells.len());
+        for cell in &grid.cells {
+            match cell {
+                None => ids.push(None),
+                Some(stack) => ids.push(Some(self.id_of(stack.item())?)),
+            }
+        }
+        Some(ids)
+    }
+}
 
 impl CraftingRecipeKind for SyringeRecipeKind {
     type Value = SyringeValue;
@@ -5125,27 +7077,88 @@ impl CraftingRecipeKind for SyringeRecipeKind {
     }
 
     fn decode(&self, json: &str) -> Result<Self::Value, String> {
-        let value: mod_api::serde_json::Value =
-            mod_api::serde_json::from_str(json).map_err(|error| error.to_string())?;
-        let result = value
-            .get("result")
-            .and_then(|result| result.get("id"))
-            .and_then(mod_api::serde_json::Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        Ok(SyringeValue { result })
+        decode_syringe_value(json)
     }
 
     fn write(&self, value: &Self::Value) -> Result<String, String> {
-        Ok(format!("{{\"result\":{{\"id\":\"{}\"}}}}", value.result))
+        // Rebuild the file shape (pattern rows + key) from the decoded cells;
+        // key letters are assigned in first-use order, tags keep their marker.
+        let height = value.cells.len() / value.width.max(1);
+        let mut letters: Vec<char> = Vec::new();
+        let mut key_ids: Vec<&str> = Vec::new();
+        let mut rows: Vec<String> = Vec::with_capacity(height);
+        for row in 0..height {
+            let mut line = String::new();
+            for col in 0..value.width {
+                match &value.cells[row * value.width + col] {
+                    None => line.push(' '),
+                    Some(id) => {
+                        let at = key_ids.iter().position(|known| *known == id.as_str());
+                        let letter = match at {
+                            Some(at) => letters[at],
+                            None => {
+                                let letter = u32::try_from(letters.len())
+                                    .ok()
+                                    .and_then(|n| char::from_u32(n + u32::from(b'a')))
+                                    .unwrap_or('?');
+                                letters.push(letter);
+                                key_ids.push(id.as_str());
+                                letter
+                            }
+                        };
+                        line.push(letter);
+                    }
+                }
+            }
+            rows.push(line);
+        }
+        let mut key_json = String::new();
+        for (letter, id) in letters.iter().zip(&key_ids) {
+            if !key_json.is_empty() {
+                key_json.push(',');
+            }
+            if let Some(tag) = id.strip_prefix("tag:") {
+                key_json.push_str(&format!("\"{letter}\":{{\"tag\":\"{tag}\"}}"));
+            } else {
+                key_json.push_str(&format!("\"{letter}\":{{\"item\":\"{id}\"}}"));
+            }
+        }
+        Ok(format!(
+            "{{\"type\":\"rftoolsutility:syringe\",\"mob\":\"{}\",\"pattern\":{{\"key\":{{{key_json}}},\"pattern\":[{}]}},\"result\":{{\"id\":\"{}\",\"count\":{}}},\"syringe\":{}}}",
+            value.mob,
+            rows.iter()
+                .map(|row| format!("\"{row}\""))
+                .collect::<Vec<_>>()
+                .join(","),
+            value.result,
+            value.count,
+            value.syringe_index,
+        ))
     }
 
-    fn matches(&self, _: &Self::Value, _: CraftingGrid) -> bool {
-        false
+    fn matches(&self, value: &Self::Value, grid: CraftingGrid) -> bool {
+        if grid.cells.len() != value.cells.len() {
+            return false;
+        }
+        let Some(ids) = self.grid_ids(&grid) else {
+            return false;
+        };
+        let syringe = grid
+            .cells
+            .get(value.syringe_index)
+            .and_then(Option::as_ref)
+            .and_then(syringe_data_of);
+        syringe_recipe_matches(
+            &value.cells,
+            value.syringe_index,
+            &value.mob,
+            &ids.iter().map(Option::as_deref).collect::<Vec<_>>(),
+            syringe.as_ref(),
+        )
     }
 
-    fn assemble(&self, _: &Self::Value, _: CraftingGrid) -> Option<ItemStack> {
-        None
+    fn assemble(&self, value: &Self::Value, _: CraftingGrid) -> Option<ItemStack> {
+        ItemStack::new(self.key(&value.result)?, value.count)
     }
 }
 
@@ -5673,6 +7686,457 @@ impl ItemPart for TankItemPart {
     }
 }
 
+/// Slice 53/61: the counter module write (the module item's sneak-click editor
+/// writes pos): target and line into a screen slot. `plus` is the
+/// `counterplus_module` variant - the same module with the plus flag, always
+/// active and charged five times.
+fn run_screen_counter_command(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    event: &mut RunModCommandEvent<'_>,
+    plus: bool,
+) -> Flow {
+    let invocation = event.command;
+    let Some(entity) = machine_at(&*host, level, pos, SCREEN) else {
+        feedback(host, "No screen there.");
+        return Flow::Cancel;
+    };
+    let Some(mut data) = entity.data(&*host) else {
+        feedback(host, "No screen there.");
+        return Flow::Cancel;
+    };
+    let nonce = match invocation.argument("nonce") {
+        Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+        _ => None,
+    };
+    let (
+        Some(CommandArgumentValue::Integer(slot)),
+        Some(CommandArgumentValue::BlockPos(target)),
+        Some(CommandArgumentValue::String(line)),
+    ) = (
+        invocation.argument("slot"),
+        invocation.argument("target"),
+        invocation.argument("line"),
+    )
+    else {
+        feedback(
+            host,
+            "Usage: /rftoolsutility screen-counter <pos> <slot> <target> <line>",
+        );
+        return Flow::Cancel;
+    };
+    let mut modules = screen_modules_of(&data);
+    let slot_usize = usize::try_from(*slot).unwrap_or(usize::MAX);
+    let written = if plus {
+        screen_set_counterplus(&mut modules, slot_usize, *target, line)
+    } else {
+        screen_set_counter(&mut modules, slot_usize, *target, line)
+    };
+    match written {
+        Ok(()) => {
+            let powered = read_flag(&data, KEY_SCREEN_POWERED);
+            let lasthit = screen_lasthit_of(&data);
+            let channels = load_channels(&*host);
+            let day_time = level.day_time(&*host);
+            write_screen_modules(&mut data, &modules);
+            let _ = entity.replace_data(host, data);
+            let resolved = resolved_modules(host, level, pos, &modules);
+            let inventories = resolved_inventories(host, level, pos, &modules);
+            let line = screen_readout(
+                pos,
+                &modules,
+                &channels,
+                day_time,
+                |target| counter_at(&*host, level, target),
+                &resolved,
+                &inventories,
+                powered,
+                lasthit.as_ref(),
+                nonce,
+            );
+            feedback(host, &line);
+        }
+        Err(error) => {
+            let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+            let name = if plus {
+                "screen-counterplus"
+            } else {
+                "screen-counter"
+            };
+            feedback(
+                host,
+                &format!("/rftoolsutility: {name} refused: {error}{suffix}"),
+            );
+        }
+    }
+    Flow::Cancel
+}
+
+/// Slice 56/62: the inventory module write (the module item's sneak-click
+/// editor edits pos and the four slot indices): target and slot indices into a
+/// screen slot. `plus` is the `inventoryplus_module` variant - the same module
+/// with the plus flag, always active and charged five times.
+fn run_screen_inventory_command(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    event: &mut RunModCommandEvent<'_>,
+    plus: bool,
+) -> Flow {
+    let invocation = event.command;
+    let Some(entity) = machine_at(&*host, level, pos, SCREEN) else {
+        feedback(host, "No screen there.");
+        return Flow::Cancel;
+    };
+    let Some(mut data) = entity.data(&*host) else {
+        feedback(host, "No screen there.");
+        return Flow::Cancel;
+    };
+    let nonce = match invocation.argument("nonce") {
+        Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+        _ => None,
+    };
+    let (
+        Some(CommandArgumentValue::Integer(slot)),
+        Some(CommandArgumentValue::BlockPos(target)),
+        Some(CommandArgumentValue::Integer(s1)),
+        Some(CommandArgumentValue::Integer(s2)),
+        Some(CommandArgumentValue::Integer(s3)),
+        Some(CommandArgumentValue::Integer(s4)),
+    ) = (
+        invocation.argument("slot"),
+        invocation.argument("target"),
+        invocation.argument("s1"),
+        invocation.argument("s2"),
+        invocation.argument("s3"),
+        invocation.argument("s4"),
+    )
+    else {
+        feedback(
+            host,
+            "Usage: /rftoolsutility screen-inventory <pos> <slot> <target> <s1> <s2> <s3> <s4>",
+        );
+        return Flow::Cancel;
+    };
+    let mut modules = screen_modules_of(&data);
+    let slot_usize = usize::try_from(*slot).unwrap_or(usize::MAX);
+    let written = if plus {
+        screen_set_inventoryplus(&mut modules, slot_usize, *target, [*s1, *s2, *s3, *s4])
+    } else {
+        screen_set_inventory(&mut modules, slot_usize, *target, [*s1, *s2, *s3, *s4])
+    };
+    match written {
+        Ok(()) => {
+            let powered = read_flag(&data, KEY_SCREEN_POWERED);
+            let lasthit = screen_lasthit_of(&data);
+            let channels = load_channels(&*host);
+            let day_time = level.day_time(&*host);
+            write_screen_modules(&mut data, &modules);
+            let _ = entity.replace_data(host, data);
+            let resolved = resolved_modules(host, level, pos, &modules);
+            let inventories = resolved_inventories(host, level, pos, &modules);
+            let line = screen_readout(
+                pos,
+                &modules,
+                &channels,
+                day_time,
+                |target| counter_at(&*host, level, target),
+                &resolved,
+                &inventories,
+                powered,
+                lasthit.as_ref(),
+                nonce,
+            );
+            feedback(host, &line);
+        }
+        Err(error) => {
+            let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+            let name = if plus {
+                "screen-inventoryplus"
+            } else {
+                "screen-inventory"
+            };
+            feedback(
+                host,
+                &format!("/rftoolsutility: {name} refused: {error}{suffix}"),
+            );
+        }
+    }
+    Flow::Cancel
+}
+
+/// Slice 65: `/rftoolsutility screen-redstone-monitor` - write the redstone
+/// module's block-monitor mode (channel -1) with the referenced block and the
+/// face the signal is read through, then print the screen's readout.
+fn run_screen_redstone_monitor_command(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    event: &mut RunModCommandEvent<'_>,
+) -> Flow {
+    let invocation = event.command;
+    let Some(entity) = machine_at(&*host, level, pos, SCREEN) else {
+        feedback(host, "No screen there.");
+        return Flow::Cancel;
+    };
+    let Some(mut data) = entity.data(&*host) else {
+        feedback(host, "No screen there.");
+        return Flow::Cancel;
+    };
+    let nonce = match invocation.argument("nonce") {
+        Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+        _ => None,
+    };
+    let (
+        Some(CommandArgumentValue::Integer(slot)),
+        Some(CommandArgumentValue::BlockPos(target)),
+        Some(CommandArgumentValue::String(side)),
+        Some(CommandArgumentValue::String(analog)),
+    ) = (
+        invocation.argument("slot"),
+        invocation.argument("target"),
+        invocation.argument("side"),
+        invocation.argument("analog"),
+    )
+    else {
+        feedback(
+            host,
+            "Usage: /rftoolsutility screen-redstone-monitor <pos> <slot> <target> <side> <analog>",
+        );
+        return Flow::Cancel;
+    };
+    let Some(side) = ModuleSide::ALL
+        .into_iter()
+        .find(|candidate| candidate.name() == side.as_str())
+    else {
+        feedback(host, "unknown side (down|up|north|south|west|east).");
+        return Flow::Cancel;
+    };
+    if !matches!(analog.as_str(), "true" | "false") {
+        feedback(host, "unknown analog mode (true|false).");
+        return Flow::Cancel;
+    }
+    let mut modules = screen_modules_of(&data);
+    let slot_usize = usize::try_from(*slot).unwrap_or(usize::MAX);
+    match screen_set_redstone_monitor(&mut modules, slot_usize, *target, side, analog == "true") {
+        Ok(()) => {
+            let powered = read_flag(&data, KEY_SCREEN_POWERED);
+            let lasthit = screen_lasthit_of(&data);
+            let channels = load_channels(&*host);
+            let day_time = level.day_time(&*host);
+            write_screen_modules(&mut data, &modules);
+            let _ = entity.replace_data(host, data);
+            let resolved = resolved_modules(host, level, pos, &modules);
+            let inventories = resolved_inventories(host, level, pos, &modules);
+            let line = screen_readout(
+                pos,
+                &modules,
+                &channels,
+                day_time,
+                |target| counter_at(&*host, level, target),
+                &resolved,
+                &inventories,
+                powered,
+                lasthit.as_ref(),
+                nonce,
+            );
+            feedback(host, &line);
+        }
+        Err(error) => {
+            let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+            feedback(
+                host,
+                &format!("/rftoolsutility: screen-redstone-monitor refused: {error}{suffix}"),
+            );
+        }
+    }
+    Flow::Cancel
+}
+
+/// Slice 54/59: the energy module write (the module item's sneak-click editor
+/// writes pos, side and monitor): target, side and line into a screen slot.
+/// `plus` is the `energyplus_module` variant - the same module with the plus
+/// flag, always active and charged five times.
+fn run_screen_energy_command(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    event: &mut RunModCommandEvent<'_>,
+    plus: bool,
+) -> Flow {
+    let invocation = event.command;
+    let Some(entity) = machine_at(&*host, level, pos, SCREEN) else {
+        feedback(host, "No screen there.");
+        return Flow::Cancel;
+    };
+    let Some(mut data) = entity.data(&*host) else {
+        feedback(host, "No screen there.");
+        return Flow::Cancel;
+    };
+    let nonce = match invocation.argument("nonce") {
+        Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+        _ => None,
+    };
+    let (
+        Some(CommandArgumentValue::Integer(slot)),
+        Some(CommandArgumentValue::BlockPos(target)),
+        Some(CommandArgumentValue::String(line)),
+        Some(CommandArgumentValue::String(side)),
+    ) = (
+        invocation.argument("slot"),
+        invocation.argument("target"),
+        invocation.argument("line"),
+        invocation.argument("side"),
+    )
+    else {
+        feedback(
+            host,
+            "Usage: /rftoolsutility screen-energy <pos> <slot> <target> <line> <side>",
+        );
+        return Flow::Cancel;
+    };
+    let Some(side) = ModuleSide::ALL
+        .into_iter()
+        .find(|candidate| candidate.name() == side.as_str())
+    else {
+        feedback(host, "unknown side (down|up|north|south|west|east).");
+        return Flow::Cancel;
+    };
+    let mut modules = screen_modules_of(&data);
+    let slot_usize = usize::try_from(*slot).unwrap_or(usize::MAX);
+    let written = if plus {
+        screen_set_energyplus(&mut modules, slot_usize, *target, line, side)
+    } else {
+        screen_set_energy(&mut modules, slot_usize, *target, line, side)
+    };
+    match written {
+        Ok(()) => {
+            let powered = read_flag(&data, KEY_SCREEN_POWERED);
+            let lasthit = screen_lasthit_of(&data);
+            let channels = load_channels(&*host);
+            let day_time = level.day_time(&*host);
+            write_screen_modules(&mut data, &modules);
+            let _ = entity.replace_data(host, data);
+            let resolved = resolved_modules(host, level, pos, &modules);
+            let inventories = resolved_inventories(host, level, pos, &modules);
+            let line = screen_readout(
+                pos,
+                &modules,
+                &channels,
+                day_time,
+                |target| counter_at(&*host, level, target),
+                &resolved,
+                &inventories,
+                powered,
+                lasthit.as_ref(),
+                nonce,
+            );
+            feedback(host, &line);
+        }
+        Err(error) => {
+            let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+            let name = if plus {
+                "screen-energyplus"
+            } else {
+                "screen-energy"
+            };
+            feedback(
+                host,
+                &format!("/rftoolsutility: {name} refused: {error}{suffix}"),
+            );
+        }
+    }
+    Flow::Cancel
+}
+
+/// Slice 55/60: the fluid module write (the module item's sneak-click editor
+/// writes pos and monitor): target and line into a screen slot. `plus` is the
+/// `fluidplus_module` variant - the same module with the plus flag, always
+/// active and charged five times.
+fn run_screen_fluid_command(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    event: &mut RunModCommandEvent<'_>,
+    plus: bool,
+) -> Flow {
+    let invocation = event.command;
+    let Some(entity) = machine_at(&*host, level, pos, SCREEN) else {
+        feedback(host, "No screen there.");
+        return Flow::Cancel;
+    };
+    let Some(mut data) = entity.data(&*host) else {
+        feedback(host, "No screen there.");
+        return Flow::Cancel;
+    };
+    let nonce = match invocation.argument("nonce") {
+        Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+        _ => None,
+    };
+    let (
+        Some(CommandArgumentValue::Integer(slot)),
+        Some(CommandArgumentValue::BlockPos(target)),
+        Some(CommandArgumentValue::String(line)),
+    ) = (
+        invocation.argument("slot"),
+        invocation.argument("target"),
+        invocation.argument("line"),
+    )
+    else {
+        feedback(
+            host,
+            "Usage: /rftoolsutility screen-fluid <pos> <slot> <target> <line>",
+        );
+        return Flow::Cancel;
+    };
+    let mut modules = screen_modules_of(&data);
+    let slot_usize = usize::try_from(*slot).unwrap_or(usize::MAX);
+    let written = if plus {
+        screen_set_fluidplus(&mut modules, slot_usize, *target, line)
+    } else {
+        screen_set_fluid(&mut modules, slot_usize, *target, line)
+    };
+    match written {
+        Ok(()) => {
+            let powered = read_flag(&data, KEY_SCREEN_POWERED);
+            let lasthit = screen_lasthit_of(&data);
+            let channels = load_channels(&*host);
+            let day_time = level.day_time(&*host);
+            write_screen_modules(&mut data, &modules);
+            let _ = entity.replace_data(host, data);
+            let resolved = resolved_modules(host, level, pos, &modules);
+            let inventories = resolved_inventories(host, level, pos, &modules);
+            let line = screen_readout(
+                pos,
+                &modules,
+                &channels,
+                day_time,
+                |target| counter_at(&*host, level, target),
+                &resolved,
+                &inventories,
+                powered,
+                lasthit.as_ref(),
+                nonce,
+            );
+            feedback(host, &line);
+        }
+        Err(error) => {
+            let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+            let name = if plus {
+                "screen-fluidplus"
+            } else {
+                "screen-fluid"
+            };
+            feedback(
+                host,
+                &format!("/rftoolsutility: {name} refused: {error}{suffix}"),
+            );
+        }
+    }
+    Flow::Cancel
+}
+
 #[mod_api::horizon_mod]
 impl Hooks for Mod {
     /// Declare the tank's block entity and its one tank (`EntityBlock.newBlockEntity`,
@@ -5874,7 +8338,15 @@ impl Hooks for Mod {
         // iron-block template; the transmitter writes the world-saved channel table from its
         // input-side neighbour, the receiver reads it back as a real 0..15 redstone signal.
         // No menu or renderer is declared — `redstone-set` replaces the two GUIs.
-        let _ = RED_TX_ITEM.set(r.item_key(RED_TRANSMITTER));
+        let tx_item = r.item_key(RED_TRANSMITTER);
+        let _ = RED_TX_ITEM.set(tx_item);
+        // Slice 63: the channel block item's implicit channel component on placement.
+        r.item_part(tx_item, RedTxItemPart);
+        // Slice 63: the information item the channel click writes (its GUI is not ported).
+        let _ = RED_INFO_ITEM.set(r.item_key(RED_INFO));
+        // Slice 64: the button module item's sneak arm (its channel rides its own component).
+        let button_item = r.item_key(BUTTON_MODULE);
+        r.item_part(button_item, ButtonModuleItemPart);
         let tx_kind = r
             .block_entity_type(RED_TX_TYPE)
             .blocks(&[RED_TRANSMITTER])
@@ -5884,7 +8356,9 @@ impl Hooks for Mod {
                 "rftoolsutility: the redstone transmitter part was refused: {error}"
             ));
         }
-        let _ = RED_RX_ITEM.set(r.item_key(RED_RECEIVER));
+        let rx_item = r.item_key(RED_RECEIVER);
+        let _ = RED_RX_ITEM.set(rx_item);
+        r.item_part(rx_item, RedRxItemPart);
         let rx_kind = r
             .block_entity_type(RED_RX_TYPE)
             .blocks(&[RED_RECEIVER])
@@ -6012,9 +8486,69 @@ impl Hooks for Mod {
         // written by its ItemPart's use on a dialed transmitter.
         let probe_item = r.item_key(PROBE);
         r.item_part(probe_item, ProbePart);
-        // The carried regeneration-module recipe names this serializer; registering it as a data
-        // kind (not a grid recipe) is what lets the game load the jar's file at all.
-        r.register_crafting_recipe_serializer("rftoolsutility:syringe", SyringeRecipeKind);
+        // Slice 50: the screen-link item — its click on a screen stores the
+        // reference on the stack (`ScreenLinkItem.useOn`).
+        let screen_link_item = r.item_key(SCREEN_LINK);
+        r.item_part(screen_link_item, ScreenLinkPart);
+        // Slice 47: the screen block — a block entity carrying its eleven
+        // module slots' parsed state (written by `/rftoolsutility screen-set`).
+        let _ = SCREEN_ITEM.set(r.item_key(SCREEN));
+        let screen_kind = r
+            .block_entity_type(SCREEN_TYPE_ID)
+            .blocks(&[SCREEN])
+            .build();
+        if let Err(error) = r.block_entity_part(&screen_kind, ScreenPart) {
+            cx.refuse(&format!(
+                "rftoolsutility: the screen part was refused: {error}"
+            ));
+        }
+        // Slice 48: the screen controller — its own block entity with the
+        // 60,000 FE energy buffer and the ticking power pass.
+        let controller_block = r.block_key(SCREEN_CONTROLLER);
+        let _ = SCREEN_CONTROLLER_ITEM.set(r.item_key(SCREEN_CONTROLLER));
+        let controller_kind = r
+            .block_entity_type(SCREEN_CONTROLLER_TYPE_ID)
+            .blocks(&[SCREEN_CONTROLLER])
+            .build();
+        if let Err(error) = r.block_entity_part(&controller_kind, ScreenControllerPart) {
+            cx.refuse(&format!(
+                "rftoolsutility: the screen controller part was refused: {error}"
+            ));
+        }
+        r.block_energy(&controller_block, screen_controller_energy());
+        // Slice 49: the hitblock — an extension block whose saved offset
+        // forwards its attacks to a screen (the GUI placer's command here).
+        let _ = HITBLOCK_ITEM.set(r.item_key(HITBLOCK));
+        let hitblock_kind = r
+            .block_entity_type(HITBLOCK_TYPE_ID)
+            .blocks(&[HITBLOCK])
+            .build();
+        if let Err(error) = r.block_entity_part(&hitblock_kind, HitblockPart) {
+            cx.refuse(&format!(
+                "rftoolsutility: the hitblock part was refused: {error}"
+            ));
+        }
+        // Slice 46: the syringe kind now matches and assembles (the module
+        // recipes' grid craft). Its item keys resolve once here; a craft-time
+        // match takes no host. Foreign-namespace ids (rftoolsbase) are only
+        // requested when the item registry already names them: requesting an
+        // absent item refuses the whole load ("requested unknown item
+        // rftoolsbase:infused_enderpearl", hosted run 49560227721), and the
+        // three recipes naming it simply never match without the parent mod.
+        let known_items = cx.registry("minecraft:item").unwrap_or_default();
+        let syringe_kind = SyringeRecipeKind {
+            keys: SYRINGE_KIND_ITEMS
+                .iter()
+                .filter(|id| {
+                    !id.contains(':')
+                        || id.starts_with("minecraft:")
+                        || id.starts_with("rftoolsutility:")
+                        || known_items.iter().any(|known| known == *id)
+                })
+                .map(|id| (*id, r.item_key(id)))
+                .collect(),
+        };
+        r.register_crafting_recipe_serializer("rftoolsutility:syringe", syringe_kind);
     }
 
     /// Before content loads: declare the porter's `chargedporter_data` component
@@ -6026,6 +8560,13 @@ impl Hooks for Mod {
         // Slice 44: the probe's `{dim, pos, status}` snapshot (no upstream
         // counterpart component — the GUI-less storage, see ProbePart).
         event.types.push(PROBE_COMPONENT.to_owned());
+        // Slice 50: the screen link's `{dim, pos}` target reference
+        // (`ModuleTools.setPositionInModule` upstream writes it on the stack).
+        event.types.push(SCREENLINK_COMPONENT.to_owned());
+        // Slice 63: the channel family's two components
+        // (`LogicBlockModule.ITEM_REDSTONECHANNEL_DATA` / `ITEM_REDSTONE_INFORMATION_DATA`).
+        event.types.push(RED_CHANNEL_COMPONENT.to_owned());
+        event.types.push(RED_INFO_COMPONENT.to_owned());
     }
 
     /// `UseItemOnBlockEvent` at the block phase: the tank's container click, taken before the
@@ -6152,20 +8693,15 @@ impl Hooks for Mod {
                 let _ = player.set_inventory_slot(host, slot, Some(pending.stack));
             }
         }
-        let teleports: Vec<(u128, String, [i32; 3])> = std::mem::take(
+        let teleports: Vec<(u128, String, [f64; 3])> = std::mem::take(
             &mut *PENDING_PORTER_TELEPORT
                 .lock()
                 .expect("the porter teleport queue is never poisoned"),
         );
-        for (uuid, dim, dest) in teleports {
+        for (uuid, dim, target) in teleports {
             let Some(player) = host.player(uuid) else {
                 continue;
             };
-            let target = [
-                f64::from(dest[0]) + 0.5,
-                f64::from(dest[1]) + 1.0,
-                f64::from(dest[2]) + 0.5,
-            ];
             let _ = player.entity().teleport_to_level(host, &dim, target, None);
         }
     }
@@ -6225,6 +8761,56 @@ impl Hooks for Mod {
     /// affects) is cancelled: the pearl is spent, but the owner is not moved, takes no
     /// fall damage and rolls no endermite (the pin's cancel branch). The owner is
     /// classified through the host the hook is handed.
+    /// Slice 49: `ScreenHitBlock.attack` (upstream client-side at
+    /// `ScreenHitBlock.java:55-79`): a left-click on a hitblock never digs
+    /// (upstream's block is unbreakable) and forwards to the screen at its
+    /// stored offset when that target is a screen, recording the hit there.
+    /// The pin event carries pos/face/state only — no fractional location —
+    /// so the forwarded record is the offset-resolved screen, face and count.
+    fn left_click_block(&self, host: &mut dyn ServerHost, event: &mut LeftClickBlockEvent) -> Flow {
+        if event.state.block().id(&*host) != HITBLOCK {
+            return Flow::Continue;
+        }
+        event.cancelled = true;
+        let pos = event.pos;
+        let Some(level) = ticking_level(&*host) else {
+            return Flow::Cancel;
+        };
+        let Some(entity) = machine_at(&*host, level, pos, HITBLOCK) else {
+            return Flow::Cancel;
+        };
+        let Some(mut data) = entity.data(&*host) else {
+            return Flow::Cancel;
+        };
+        let offset = hitblock_offset_of(&data);
+        let hits = read_int_or(&data, "hits", 0) + 1;
+        write_int(&mut data, "hits", hits);
+        let _ = entity.replace_data(host, data);
+        let is_screen = machine_at(
+            &*host,
+            level,
+            [pos[0] + offset[0], pos[1] + offset[1], pos[2] + offset[2]],
+            SCREEN,
+        )
+        .is_some();
+        if let Some(forward) = hit_forward(pos, offset, event.face, is_screen)
+            && let Some(screen) = machine_at(&*host, level, forward.screen, SCREEN)
+            && let Some(mut sdata) = screen.data(&*host)
+        {
+            let count = screen_lasthit_of(&sdata).map_or(1, |hit| hit.count + 1);
+            write_screen_lasthit(
+                &mut sdata,
+                &HitRecord {
+                    from: pos,
+                    face: forward.face,
+                    count,
+                },
+            );
+            let _ = screen.replace_data(host, sdata);
+        }
+        Flow::Cancel
+    }
+
     fn ender_pearl_teleport(
         &self,
         host: &mut dyn ServerHost,
@@ -6308,6 +8894,24 @@ impl Hooks for Mod {
             }
             return Flow::Continue;
         }
+        if block == Some(SCREEN) {
+            if let Some(item) = SCREEN_ITEM.get() {
+                carry_machine(level, event, *item, SCREEN_TYPE_ID);
+            }
+            return Flow::Continue;
+        }
+        if block == Some(SCREEN_CONTROLLER) {
+            if let Some(item) = SCREEN_CONTROLLER_ITEM.get() {
+                carry_machine(level, event, *item, SCREEN_CONTROLLER_TYPE_ID);
+            }
+            return Flow::Continue;
+        }
+        if block == Some(HITBLOCK) {
+            if let Some(item) = HITBLOCK_ITEM.get() {
+                carry_machine(level, event, *item, HITBLOCK_TYPE_ID);
+            }
+            return Flow::Continue;
+        }
         if block == Some(BEAMER) {
             if let Some(item) = BEAMER_ITEM.get() {
                 carry_machine(level, event, *item, BEAMER_TYPE_ID);
@@ -6371,12 +8975,14 @@ impl Hooks for Mod {
         if block == Some(RED_TRANSMITTER) {
             if let Some(item) = RED_TX_ITEM.get() {
                 carry_machine(level, event, *item, RED_TX_TYPE_ID);
+                carry_channel(level, event, *item);
             }
             return Flow::Continue;
         }
         if block == Some(RED_RECEIVER) {
             if let Some(item) = RED_RX_ITEM.get() {
                 carry_machine(level, event, *item, RED_RX_TYPE_ID);
+                carry_channel(level, event, *item);
             }
             return Flow::Continue;
         }
@@ -6494,6 +9100,116 @@ impl Hooks for Mod {
         event
             .commands
             .push(Command::new("rftoolsutility probe [nonce:word]"));
+        // Slice 45: the probe's force-teleport (the GUI double-click's
+        // command equivalent, PorterTools.forceTeleport:43-59).
+        event
+            .commands
+            .push(Command::new("rftoolsutility probe-teleport [nonce:word]"));
+        // Slice 46: the module grid craft (the crafting table's command
+        // equivalent; the engine still matches and assembles).
+        event.commands.push(Command::new(
+            "rftoolsutility module-craft <result:id> [nonce:word]",
+        ));
+        // Slice 47: the screen readout + module write (the screen GUI's
+        // command equivalents, buffer/dial precedents).
+        event.commands.push(Command::new(
+            "rftoolsutility screen <pos:block_pos> [nonce:word]",
+        ));
+        event.commands.push(Command::new(
+            "rftoolsutility screen-set <pos:block_pos> <slot:integer> <kind:word> <text:word> [nonce:word]",
+        ));
+        // Slice 51: the redstone module's channel + display mode (the module
+        // GUI's editor). Two fields do not fit one word, hence its own command.
+        event.commands.push(Command::new(
+            "rftoolsutility screen-redstone <pos:block_pos> <slot:integer> <channel:integer> <analog:word> [nonce:word]",
+        ));
+        // Slice 65: the redstone module's block-monitor mode (channel -1): the
+        // referenced block and the face the signal is read through.
+        event.commands.push(Command::new(
+            "rftoolsutility screen-redstone-monitor <pos:block_pos> <slot:integer> <target:block_pos> <side:word> <analog:word> [nonce:word]",
+        ));
+        // Slice 53: the counter module's target block + label (the module
+        // item's sneak-click editor). Three coordinates do not fit one word.
+        event.commands.push(Command::new(
+            "rftoolsutility screen-counter <pos:block_pos> <slot:integer> <target:block_pos> <line:word> [nonce:word]",
+        ));
+        // Slice 61: the plus variant of the counter module (`counterplus_module`):
+        // the same target/label editor; the module it writes is always active
+        // and charged five times.
+        event.commands.push(Command::new(
+            "rftoolsutility screen-counterplus <pos:block_pos> <slot:integer> <target:block_pos> <line:word> [nonce:word]",
+        ));
+        // Slice 54: the energy module's target block, face and label (its
+        // sneak-click editor writes pos, side and monitor).
+        event.commands.push(Command::new(
+            "rftoolsutility screen-energy <pos:block_pos> <slot:integer> <target:block_pos> <line:word> <side:word> [nonce:word]",
+        ));
+        // Slice 59: the plus variant of the energy module (`energyplus_module`):
+        // the same target/face/label editor; the module it writes is always
+        // active and charged five times.
+        event.commands.push(Command::new(
+            "rftoolsutility screen-energyplus <pos:block_pos> <slot:integer> <target:block_pos> <line:word> <side:word> [nonce:word]",
+        ));
+        // Slice 55: the fluid module's target block and label (its sneak-click
+        // editor writes pos and monitor; the artefact's module has no side).
+        event.commands.push(Command::new(
+            "rftoolsutility screen-fluid <pos:block_pos> <slot:integer> <target:block_pos> <line:word> [nonce:word]",
+        ));
+        // Slice 60: the plus variant of the fluid module (`fluidplus_module`):
+        // the same target/label editor; the module it writes is always active
+        // and charged five times.
+        event.commands.push(Command::new(
+            "rftoolsutility screen-fluidplus <pos:block_pos> <slot:integer> <target:block_pos> <line:word> [nonce:word]",
+        ));
+        // Slice 56: the inventory module's target container and four slot
+        // indices (its sneak-click editor writes pos; the GUI edits the slots).
+        event.commands.push(Command::new(
+            "rftoolsutility screen-inventory <pos:block_pos> <slot:integer> <target:block_pos> <s1:integer> <s2:integer> <s3:integer> <s4:integer> [nonce:word]",
+        ));
+        // Slice 62: the inventory plus module - the same write with the plus
+        // flag (always active, five times the charge).
+        event.commands.push(Command::new(
+            "rftoolsutility screen-inventoryplus <pos:block_pos> <slot:integer> <target:block_pos> <s1:integer> <s2:integer> <s3:integer> <s4:integer> [nonce:word]",
+        ));
+        // Slice 57: the machine information module's target machine, tag index
+        // and label (its sneak-click editor writes pos; the GUI picks the tag).
+        event.commands.push(Command::new(
+            "rftoolsutility screen-machineinfo <pos:block_pos> <slot:integer> <target:block_pos> <line:word> <tag:integer> [nonce:word]",
+        ));
+        // Slice 58: the button module's channel, toggle mode and label; the
+        // command is also the GUI-less press (the module's mouse click).
+        event.commands.push(Command::new(
+            "rftoolsutility screen-button <pos:block_pos> <slot:integer> <channel:integer> <toggle:word> <line:word> [nonce:word]",
+        ));
+        // Slice 64: the same press with the channel, toggle and label taken from the held
+        // button module's own component (the GUI's insert of a module item into a slot).
+        event.commands.push(Command::new(
+            "rftoolsutility screen-button-held <pos:block_pos> <slot:integer> [nonce:word]",
+        ));
+        // Slice 48: the controller readout + explicit screen link (the GUI
+        // scan/detach commands' equivalents, beamer-link precedent).
+        event.commands.push(Command::new(
+            "rftoolsutility screen-controller <pos:block_pos> [nonce:word]",
+        ));
+        event.commands.push(Command::new(
+            "rftoolsutility screen-link <pos:block_pos> <screen:block_pos> [nonce:word]",
+        ));
+        // Slice 49: the hitblock readout + offset link (the placer GUI's
+        // command equivalents).
+        event.commands.push(Command::new(
+            "rftoolsutility hitblock <pos:block_pos> [nonce:word]",
+        ));
+        event.commands.push(Command::new(
+            "rftoolsutility hitblock-link <pos:block_pos> <screen:block_pos> [nonce:word]",
+        ));
+        // Slice 50: the tablet readout + link write (the held-item GUI's
+        // command equivalents; the link item's own click route is its part).
+        event
+            .commands
+            .push(Command::new("rftoolsutility tablet [nonce:word]"));
+        event.commands.push(Command::new(
+            "rftoolsutility tablet-link <screen:block_pos> [nonce:word]",
+        ));
         // Slice 10: the passive destination analyzer's readout (upstream's checks are GUI/beam).
         event.commands.push(Command::new(
             "rftoolsutility analyzer <pos:block_pos> [nonce:word]",
@@ -6571,6 +9287,11 @@ impl Hooks for Mod {
             "rftoolsutility redstone-set <pos:block_pos> <channel:integer> <analog:word> <facing:word>",
             2,
         ));
+        // Slice 63: the channel family's item readout (the components the channel click writes;
+        // upstream shows them in the item tooltip and the redstone information GUI).
+        event
+            .commands
+            .push(Command::new("rftoolsutility channel-item [nonce:word]"));
         // Slice 19: the wire's GUI-equivalent controls — a readout of the strength it passes and
         // the neighbour it feeds, and a way to write the input side the jar's GUI set.
         event.commands.push(Command::new(
@@ -6659,6 +9380,29 @@ impl Hooks for Mod {
                     | "porter-cycle"
                     | "syringe"
                     | "probe"
+                    | "probe-teleport"
+                    | "module-craft"
+                    | "screen"
+                    | "screen-set"
+                    | "screen-redstone"
+                    | "screen-redstone-monitor"
+                    | "screen-counter"
+                    | "screen-counterplus"
+                    | "screen-energy"
+                    | "screen-energyplus"
+                    | "screen-fluid"
+                    | "screen-fluidplus"
+                    | "screen-inventory"
+                    | "screen-inventoryplus"
+                    | "screen-machineinfo"
+                    | "screen-button"
+                    | "screen-button-held"
+                    | "screen-controller"
+                    | "screen-link"
+                    | "hitblock"
+                    | "hitblock-link"
+                    | "tablet"
+                    | "tablet-link"
                     | "analyzer"
                     | "sensor"
                     | "sensor-set"
@@ -6676,6 +9420,7 @@ impl Hooks for Mod {
                     | "invchecker-set"
                     | "redstone"
                     | "redstone-set"
+                    | "channel-item"
                     | "wire"
                     | "wire-set"
                     | "environmental"
@@ -6731,6 +9476,233 @@ impl Hooks for Mod {
                 }
                 _ => feedback(host, "No teleport probe in hand."),
             }
+            return Flow::Cancel;
+        }
+        // `channel-item` (slice 63): the held item's channel components, before the `<pos>`
+        // gate like `probe` - the channel click writes the item, not a machine.
+        if literals.as_slice() == ["rftoolsutility", "channel-item"] {
+            let nonce = match invocation.argument("nonce") {
+                Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+                _ => None,
+            };
+            let CommandSource::Player { player, .. } = event.source else {
+                feedback(host, "No item in hand.");
+                return Flow::Cancel;
+            };
+            let held = host
+                .living(player.entity())
+                .and_then(|living| living.hand_item(&*host, Hand::Main));
+            let Some(held) = held else {
+                feedback(host, "No item in hand.");
+                return Flow::Cancel;
+            };
+            let item = held.item().id(&*host);
+            let information = information_of(&held);
+            let listed: Vec<i32> = information.channels.iter().copied().collect();
+            let channels = if listed.is_empty() {
+                "-".to_owned()
+            } else {
+                format!("{listed:?}")
+            };
+            let channel = channel_data_of(&held);
+            let channel = if channel == CHANNEL_UNSET {
+                "-".to_owned()
+            } else {
+                channel.to_string()
+            };
+            // Slice 64: the button module's own component, the channel its press reads.
+            let module = if item == BUTTON_MODULE {
+                let module = button_module_of(&held);
+                let channel = if module.channel == CHANNEL_UNSET {
+                    "-".to_owned()
+                } else {
+                    module.channel.to_string()
+                };
+                format!(
+                    " module={channel} toggle={} line=\"{}\"",
+                    module.toggle, module.line
+                )
+            } else {
+                String::new()
+            };
+            let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+            feedback(
+                host,
+                &format!(
+                    "Channel item {item}: channels={channels} channel={channel}{module}{suffix}"
+                ),
+            );
+            return Flow::Cancel;
+        }
+        // `probe-teleport` (slice 45): the GUI double-click's command
+        // equivalent (`PorterTools.forceTeleport:43-59`). Upstream fires
+        // only while a probe is in either hand; this port resolves the
+        // held probe main hand first, then offhand, and applies the pure
+        // `force_teleport` rule (an Ok snapshot only). A fired teleport
+        // queues on the porter deferred queue and lands in `server_tick`.
+        if literals.as_slice() == ["rftoolsutility", "probe-teleport"] {
+            let nonce = match invocation.argument("nonce") {
+                Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+                _ => None,
+            };
+            let CommandSource::Player { player, .. } = event.source else {
+                feedback(
+                    host,
+                    &probe_teleport_readout("inert reason=no-player", nonce),
+                );
+                return Flow::Cancel;
+            };
+            let held_data = [Hand::Main, Hand::Off].into_iter().find_map(|hand| {
+                let held = host
+                    .living(player.entity())
+                    .and_then(|living| living.hand_item(&*host, hand))?;
+                (held.item().id(&*host) == PROBE).then(|| probe_data_of(&held).unwrap_or_default())
+            });
+            let outcome = match held_data {
+                None => "inert reason=no-probe".to_owned(),
+                Some(data) => {
+                    let current = player
+                        .dimension(&*host)
+                        .map_or_else(String::new, |dim| dim.to_string());
+                    match force_teleport(&data, &current) {
+                        Some((dim, target)) => {
+                            PENDING_PORTER_TELEPORT
+                                .lock()
+                                .expect("the porter teleport queue is never poisoned")
+                                .push((player.uuid(), dim.clone(), target));
+                            format!("fired dim={dim} target={target:?}")
+                        }
+                        None => {
+                            if data.destination.is_none() {
+                                "inert reason=no-destination".to_owned()
+                            } else {
+                                "inert reason=not-ready".to_owned()
+                            }
+                        }
+                    }
+                }
+            };
+            feedback(host, &probe_teleport_readout(&outcome, nonce));
+            return Flow::Cancel;
+        }
+        // `module-craft` (slice 46): one syringe module recipe through the
+        // engine from the player's inventory (see `module_craft`).
+        if literals.as_slice() == ["rftoolsutility", "module-craft"] {
+            let nonce = match invocation.argument("nonce") {
+                Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+                _ => None,
+            };
+            let result_id = match invocation.argument("result") {
+                Some(CommandArgumentValue::Id(id)) => id.to_string(),
+                Some(CommandArgumentValue::String(word)) => word.clone(),
+                _ => String::new(),
+            };
+            let CommandSource::Player { player, .. } = event.source else {
+                feedback(host, &module_craft_readout("inert reason=no-player", nonce));
+                return Flow::Cancel;
+            };
+            let outcome = module_craft(host, *player, &result_id);
+            feedback(host, &module_craft_readout(&outcome, nonce));
+            return Flow::Cancel;
+        }
+        // `tablet` (slice 50): the held tablet/link item's referenced screen
+        // and its first text line (upstream's open-remote-GUI readout).
+        if literals.as_slice() == ["rftoolsutility", "tablet"] {
+            let nonce = match invocation.argument("nonce") {
+                Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+                _ => None,
+            };
+            let CommandSource::Player { player, .. } = event.source else {
+                feedback(host, "No tablet in hand.");
+                return Flow::Cancel;
+            };
+            match held_tablet(&*host, *player) {
+                Some((_, held)) => {
+                    let link = tablet_link_of(&held);
+                    let line = link
+                        .as_ref()
+                        .and_then(|link| tablet_screen_line(&*host, link));
+                    feedback(host, &tablet_readout(link.as_ref(), line.as_deref(), nonce));
+                }
+                None => feedback(host, "No tablet in hand."),
+            }
+            return Flow::Cancel;
+        }
+        // `tablet-link` (slice 50): write the held tablet/link item's
+        // reference (the link item's click route is its ItemPart).
+        if literals.as_slice() == ["rftoolsutility", "tablet-link"] {
+            let nonce = match invocation.argument("nonce") {
+                Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+                _ => None,
+            };
+            let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+            let dest = match invocation.argument("screen") {
+                Some(CommandArgumentValue::BlockPos(dest)) => *dest,
+                _ => {
+                    feedback(
+                        host,
+                        &format!("/rftoolsutility: tablet-link inert reason=bad-screen{suffix}"),
+                    );
+                    return Flow::Cancel;
+                }
+            };
+            let CommandSource::Player { player, .. } = event.source else {
+                feedback(
+                    host,
+                    &format!("/rftoolsutility: tablet-link inert reason=no-player{suffix}"),
+                );
+                return Flow::Cancel;
+            };
+            let Some(level) = player.level(&*host) else {
+                feedback(
+                    host,
+                    &format!("/rftoolsutility: tablet-link inert reason=no-level{suffix}"),
+                );
+                return Flow::Cancel;
+            };
+            let Some((hand, held)) = held_tablet(&*host, *player) else {
+                feedback(
+                    host,
+                    &format!("/rftoolsutility: tablet-link inert reason=no-tablet{suffix}"),
+                );
+                return Flow::Cancel;
+            };
+            if machine_at(&*host, level, dest, SCREEN).is_none() {
+                feedback(
+                    host,
+                    &format!(
+                        "/rftoolsutility: tablet-link inert reason=not-a-screen pos={dest:?}{suffix}"
+                    ),
+                );
+                return Flow::Cancel;
+            }
+            let dimension = level.dimension().id(&*host).unwrap_or_default();
+            let link = TabletLink {
+                dimension,
+                pos: dest,
+            };
+            let mut next = held.clone();
+            write_tablet_link(&mut next, Some(&link));
+            let slot = match hand {
+                Hand::Main => player
+                    .selected_slot(&*host)
+                    .and_then(|slot| u32::try_from(slot).ok()),
+                Hand::Off => Some(40),
+            };
+            match slot {
+                Some(slot) => {
+                    let _ = player.set_inventory_slot(host, slot, Some(next));
+                }
+                None => {
+                    feedback(
+                        host,
+                        &format!("/rftoolsutility: tablet-link inert reason=no-slot{suffix}"),
+                    );
+                    return Flow::Cancel;
+                }
+            }
+            let line = tablet_screen_line(&*host, &link);
+            feedback(host, &tablet_readout(Some(&link), line.as_deref(), nonce));
             return Flow::Cancel;
         }
         // `syringe` names the held item, like `porter`: it answers before the `<pos>` gate
@@ -7216,6 +10188,514 @@ impl Hooks for Mod {
                 };
                 let line = analyzer_readout(&*host, level, pos, nonce);
                 feedback(host, &line);
+            }
+            ["rftoolsutility", "screen"] => {
+                let Some(entity) = machine_at(&*host, level, pos, SCREEN) else {
+                    feedback(host, "No screen there.");
+                    return Flow::Cancel;
+                };
+                let Some(data) = entity.data(&*host) else {
+                    feedback(host, "No screen there.");
+                    return Flow::Cancel;
+                };
+                let nonce = match invocation.argument("nonce") {
+                    Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+                    _ => None,
+                };
+                let modules = screen_modules_of(&data);
+                let channels = load_channels(&*host);
+                let day_time = level.day_time(&*host);
+                let resolved = resolved_modules(host, level, pos, &modules);
+                let inventories = resolved_inventories(host, level, pos, &modules);
+                let line = screen_readout(
+                    pos,
+                    &modules,
+                    &channels,
+                    day_time,
+                    |target| counter_at(&*host, level, target),
+                    &resolved,
+                    &inventories,
+                    read_flag(&data, KEY_SCREEN_POWERED),
+                    screen_lasthit_of(&data).as_ref(),
+                    nonce,
+                );
+                feedback(host, &line);
+            }
+            ["rftoolsutility", "screen-set"] => {
+                let Some(entity) = machine_at(&*host, level, pos, SCREEN) else {
+                    feedback(host, "No screen there.");
+                    return Flow::Cancel;
+                };
+                let Some(mut data) = entity.data(&*host) else {
+                    feedback(host, "No screen there.");
+                    return Flow::Cancel;
+                };
+                let nonce = match invocation.argument("nonce") {
+                    Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+                    _ => None,
+                };
+                let slot = match invocation.argument("slot") {
+                    Some(CommandArgumentValue::Integer(value)) => value,
+                    _ => {
+                        feedback(
+                            host,
+                            "Usage: /rftoolsutility screen-set <pos> <slot> <kind> <text>",
+                        );
+                        return Flow::Cancel;
+                    }
+                };
+                let kind = match invocation.argument("kind") {
+                    Some(CommandArgumentValue::String(word)) => word.clone(),
+                    _ => String::new(),
+                };
+                let text = match invocation.argument("text") {
+                    Some(CommandArgumentValue::String(word)) => word.clone(),
+                    _ => String::new(),
+                };
+                let mut modules = screen_modules_of(&data);
+                let slot_usize = usize::try_from(*slot).unwrap_or(usize::MAX);
+                match screen_set_module(&mut modules, slot_usize, &kind, &text) {
+                    Ok(()) => {
+                        let powered = read_flag(&data, KEY_SCREEN_POWERED);
+                        let lasthit = screen_lasthit_of(&data);
+                        let channels = load_channels(&*host);
+                        let day_time = level.day_time(&*host);
+                        write_screen_modules(&mut data, &modules);
+                        let _ = entity.replace_data(host, data);
+                        let resolved = resolved_modules(host, level, pos, &modules);
+                        let inventories = resolved_inventories(host, level, pos, &modules);
+                        let line = screen_readout(
+                            pos,
+                            &modules,
+                            &channels,
+                            day_time,
+                            |target| counter_at(&*host, level, target),
+                            &resolved,
+                            &inventories,
+                            powered,
+                            lasthit.as_ref(),
+                            nonce,
+                        );
+                        feedback(host, &line);
+                    }
+                    Err(error) => {
+                        let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+                        feedback(
+                            host,
+                            &format!("/rftoolsutility: screen-set refused: {error}{suffix}"),
+                        );
+                    }
+                }
+            }
+            ["rftoolsutility", "screen-redstone"] => {
+                let Some(entity) = machine_at(&*host, level, pos, SCREEN) else {
+                    feedback(host, "No screen there.");
+                    return Flow::Cancel;
+                };
+                let Some(mut data) = entity.data(&*host) else {
+                    feedback(host, "No screen there.");
+                    return Flow::Cancel;
+                };
+                let nonce = match invocation.argument("nonce") {
+                    Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+                    _ => None,
+                };
+                let (
+                    Some(CommandArgumentValue::Integer(slot)),
+                    Some(CommandArgumentValue::Integer(channel)),
+                    Some(CommandArgumentValue::String(analog)),
+                ) = (
+                    invocation.argument("slot"),
+                    invocation.argument("channel"),
+                    invocation.argument("analog"),
+                )
+                else {
+                    feedback(
+                        host,
+                        "Usage: /rftoolsutility screen-redstone <pos> <slot> <channel> <analog>",
+                    );
+                    return Flow::Cancel;
+                };
+                if !matches!(analog.as_str(), "true" | "false") {
+                    feedback(host, "unknown analog mode (true|false).");
+                    return Flow::Cancel;
+                }
+                let mut modules = screen_modules_of(&data);
+                let slot_usize = usize::try_from(*slot).unwrap_or(usize::MAX);
+                match screen_set_redstone(&mut modules, slot_usize, *channel, analog == "true") {
+                    Ok(()) => {
+                        let powered = read_flag(&data, KEY_SCREEN_POWERED);
+                        let lasthit = screen_lasthit_of(&data);
+                        let channels = load_channels(&*host);
+                        let day_time = level.day_time(&*host);
+                        write_screen_modules(&mut data, &modules);
+                        let _ = entity.replace_data(host, data);
+                        let resolved = resolved_modules(host, level, pos, &modules);
+                        let inventories = resolved_inventories(host, level, pos, &modules);
+                        let line = screen_readout(
+                            pos,
+                            &modules,
+                            &channels,
+                            day_time,
+                            |target| counter_at(&*host, level, target),
+                            &resolved,
+                            &inventories,
+                            powered,
+                            lasthit.as_ref(),
+                            nonce,
+                        );
+                        feedback(host, &line);
+                    }
+                    Err(error) => {
+                        let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+                        feedback(
+                            host,
+                            &format!("/rftoolsutility: screen-redstone refused: {error}{suffix}"),
+                        );
+                    }
+                }
+            }
+            ["rftoolsutility", "screen-redstone-monitor"] => {
+                return run_screen_redstone_monitor_command(host, level, pos, event);
+            }
+            ["rftoolsutility", "screen-counter"] => {
+                return run_screen_counter_command(host, level, pos, event, false);
+            }
+            ["rftoolsutility", "screen-counterplus"] => {
+                return run_screen_counter_command(host, level, pos, event, true);
+            }
+            ["rftoolsutility", "screen-energy"] => {
+                return run_screen_energy_command(host, level, pos, event, false);
+            }
+            ["rftoolsutility", "screen-energyplus"] => {
+                return run_screen_energy_command(host, level, pos, event, true);
+            }
+            ["rftoolsutility", "screen-fluid"] => {
+                return run_screen_fluid_command(host, level, pos, event, false);
+            }
+            ["rftoolsutility", "screen-fluidplus"] => {
+                return run_screen_fluid_command(host, level, pos, event, true);
+            }
+            ["rftoolsutility", "screen-inventory"] => {
+                return run_screen_inventory_command(host, level, pos, event, false);
+            }
+            ["rftoolsutility", "screen-inventoryplus"] => {
+                return run_screen_inventory_command(host, level, pos, event, true);
+            }
+            ["rftoolsutility", "screen-machineinfo"] => {
+                let Some(entity) = machine_at(&*host, level, pos, SCREEN) else {
+                    feedback(host, "No screen there.");
+                    return Flow::Cancel;
+                };
+                let Some(mut data) = entity.data(&*host) else {
+                    feedback(host, "No screen there.");
+                    return Flow::Cancel;
+                };
+                let nonce = match invocation.argument("nonce") {
+                    Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+                    _ => None,
+                };
+                let (
+                    Some(CommandArgumentValue::Integer(slot)),
+                    Some(CommandArgumentValue::BlockPos(target)),
+                    Some(CommandArgumentValue::String(line)),
+                    Some(CommandArgumentValue::Integer(tag)),
+                ) = (
+                    invocation.argument("slot"),
+                    invocation.argument("target"),
+                    invocation.argument("line"),
+                    invocation.argument("tag"),
+                )
+                else {
+                    feedback(
+                        host,
+                        "Usage: /rftoolsutility screen-machineinfo <pos> <slot> <target> <line> <tag>",
+                    );
+                    return Flow::Cancel;
+                };
+                let mut modules = screen_modules_of(&data);
+                let slot_usize = usize::try_from(*slot).unwrap_or(usize::MAX);
+                match screen_set_machineinfo(&mut modules, slot_usize, *target, line, *tag) {
+                    Ok(()) => {
+                        let powered = read_flag(&data, KEY_SCREEN_POWERED);
+                        let lasthit = screen_lasthit_of(&data);
+                        let channels = load_channels(&*host);
+                        let day_time = level.day_time(&*host);
+                        write_screen_modules(&mut data, &modules);
+                        let _ = entity.replace_data(host, data);
+                        let resolved = resolved_modules(host, level, pos, &modules);
+                        let inventories = resolved_inventories(host, level, pos, &modules);
+                        let line = screen_readout(
+                            pos,
+                            &modules,
+                            &channels,
+                            day_time,
+                            |target| counter_at(&*host, level, target),
+                            &resolved,
+                            &inventories,
+                            powered,
+                            lasthit.as_ref(),
+                            nonce,
+                        );
+                        feedback(host, &line);
+                    }
+                    Err(error) => {
+                        let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+                        feedback(
+                            host,
+                            &format!(
+                                "/rftoolsutility: screen-machineinfo refused: {error}{suffix}"
+                            ),
+                        );
+                    }
+                }
+            }
+            ["rftoolsutility", "screen-button"] => {
+                let nonce = match invocation.argument("nonce") {
+                    Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+                    _ => None,
+                };
+                let (
+                    Some(CommandArgumentValue::Integer(slot)),
+                    Some(CommandArgumentValue::Integer(channel)),
+                    Some(CommandArgumentValue::String(toggle)),
+                    Some(CommandArgumentValue::String(line)),
+                ) = (
+                    invocation.argument("slot"),
+                    invocation.argument("channel"),
+                    invocation.argument("toggle"),
+                    invocation.argument("line"),
+                )
+                else {
+                    feedback(
+                        host,
+                        "Usage: /rftoolsutility screen-button <pos> <slot> <channel> <toggle> <line>",
+                    );
+                    return Flow::Cancel;
+                };
+                if !matches!(toggle.as_str(), "true" | "false") {
+                    feedback(host, "unknown toggle mode (true|false).");
+                    return Flow::Cancel;
+                }
+                return press_screen_button(
+                    host,
+                    level,
+                    pos,
+                    *slot,
+                    *channel,
+                    toggle == "true",
+                    line,
+                    nonce,
+                    "screen-button",
+                );
+            }
+            // Slice 64: the GUI's "insert the held module into the screen and press it" - the
+            // channel, toggle and label come from the held button module's own component, so
+            // the press proves what the channel click wrote onto the item.
+            ["rftoolsutility", "screen-button-held"] => {
+                let nonce = match invocation.argument("nonce") {
+                    Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+                    _ => None,
+                };
+                let Some(CommandArgumentValue::Integer(slot)) = invocation.argument("slot") else {
+                    feedback(
+                        host,
+                        "Usage: /rftoolsutility screen-button-held <pos> <slot> [nonce]",
+                    );
+                    return Flow::Cancel;
+                };
+                let CommandSource::Player { player, .. } = event.source else {
+                    feedback(host, "No button module in hand.");
+                    return Flow::Cancel;
+                };
+                let held = host
+                    .living(player.entity())
+                    .and_then(|living| living.hand_item(&*host, Hand::Main));
+                let Some(held) = held.filter(|held| held.item().id(&*host) == BUTTON_MODULE) else {
+                    feedback(host, "No button module in hand.");
+                    return Flow::Cancel;
+                };
+                let module = button_module_of(&held);
+                return press_screen_button(
+                    host,
+                    level,
+                    pos,
+                    *slot,
+                    module.channel,
+                    module.toggle,
+                    &module.line,
+                    nonce,
+                    "screen-button-held",
+                );
+            }
+            ["rftoolsutility", "screen-controller"] => {
+                let Some(entity) = machine_at(&*host, level, pos, SCREEN_CONTROLLER) else {
+                    feedback(host, "No screen controller there.");
+                    return Flow::Cancel;
+                };
+                let Some(data) = entity.data(&*host) else {
+                    feedback(host, "No screen controller there.");
+                    return Flow::Cancel;
+                };
+                let nonce = match invocation.argument("nonce") {
+                    Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+                    _ => None,
+                };
+                let energy = read_int_or(&data, KEY_ENERGY, 0).clamp(0, CONTROLLER_CAPACITY);
+                let screens = controller_screens_of(&data);
+                feedback(
+                    host,
+                    &screen_controller_readout(pos, energy, &screens, nonce),
+                );
+            }
+            ["rftoolsutility", "screen-link"] => {
+                let Some(entity) = machine_at(&*host, level, pos, SCREEN_CONTROLLER) else {
+                    feedback(host, "No screen controller there.");
+                    return Flow::Cancel;
+                };
+                let Some(mut data) = entity.data(&*host) else {
+                    feedback(host, "No screen controller there.");
+                    return Flow::Cancel;
+                };
+                let nonce = match invocation.argument("nonce") {
+                    Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+                    _ => None,
+                };
+                let dest = match invocation.argument("screen") {
+                    Some(CommandArgumentValue::BlockPos(dest)) => *dest,
+                    _ => {
+                        feedback(
+                            host,
+                            "Usage: /rftoolsutility screen-link <pos> <screen> [nonce]",
+                        );
+                        return Flow::Cancel;
+                    }
+                };
+                let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+                if dest == pos {
+                    // Detach (upstream `detach()`): every linked screen loses power.
+                    for screen_pos in controller_screens_of(&data) {
+                        if let Some(se) = machine_at(&*host, level, screen_pos, SCREEN)
+                            && let Some(mut sdata) = se.data(&*host)
+                        {
+                            write_flag(&mut sdata, KEY_SCREEN_POWERED, false);
+                            let _ = se.replace_data(host, sdata);
+                        }
+                    }
+                    write_controller_screens(&mut data, &[]);
+                    let _ = entity.replace_data(host, data);
+                    feedback(
+                        host,
+                        &format!("/rftoolsutility: screen-link detached all screens{suffix}"),
+                    );
+                    return Flow::Cancel;
+                }
+                if !controller_reach(pos, dest) {
+                    feedback(
+                        host,
+                        &format!(
+                            "/rftoolsutility: screen-link refused: {dest:?} is outside the controller's 32-block scan cube{suffix}"
+                        ),
+                    );
+                    return Flow::Cancel;
+                }
+                if machine_at(&*host, level, dest, SCREEN).is_none() {
+                    feedback(
+                        host,
+                        &format!(
+                            "/rftoolsutility: screen-link refused: {dest:?} is not a screen{suffix}"
+                        ),
+                    );
+                    return Flow::Cancel;
+                }
+                let mut screens = controller_screens_of(&data);
+                if !screens.contains(&dest) {
+                    screens.push(dest);
+                }
+                write_controller_screens(&mut data, &screens);
+                let _ = entity.replace_data(host, data);
+                feedback(
+                    host,
+                    &format!(
+                        "/rftoolsutility: screen-link linked {dest:?} screens={}{suffix}",
+                        screens.len()
+                    ),
+                );
+            }
+            ["rftoolsutility", "hitblock"] => {
+                let Some(entity) = machine_at(&*host, level, pos, HITBLOCK) else {
+                    feedback(host, "No hitblock there.");
+                    return Flow::Cancel;
+                };
+                let Some(data) = entity.data(&*host) else {
+                    feedback(host, "No hitblock there.");
+                    return Flow::Cancel;
+                };
+                let nonce = match invocation.argument("nonce") {
+                    Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+                    _ => None,
+                };
+                let offset = hitblock_offset_of(&data);
+                let hits = read_int_or(&data, "hits", 0);
+                feedback(host, &hitblock_readout(pos, offset, hits, nonce));
+            }
+            ["rftoolsutility", "hitblock-link"] => {
+                let Some(entity) = machine_at(&*host, level, pos, HITBLOCK) else {
+                    feedback(host, "No hitblock there.");
+                    return Flow::Cancel;
+                };
+                let Some(mut data) = entity.data(&*host) else {
+                    feedback(host, "No hitblock there.");
+                    return Flow::Cancel;
+                };
+                let nonce = match invocation.argument("nonce") {
+                    Some(CommandArgumentValue::String(word)) => Some(word.as_str()),
+                    _ => None,
+                };
+                let dest = match invocation.argument("screen") {
+                    Some(CommandArgumentValue::BlockPos(dest)) => *dest,
+                    _ => {
+                        feedback(
+                            host,
+                            "Usage: /rftoolsutility hitblock-link <pos> <screen> [nonce]",
+                        );
+                        return Flow::Cancel;
+                    }
+                };
+                let suffix = nonce.map_or(String::new(), |nonce| format!(" nonce={nonce}"));
+                if dest == pos {
+                    write_int(&mut data, "dx", 0);
+                    write_int(&mut data, "dy", 0);
+                    write_int(&mut data, "dz", 0);
+                    let _ = entity.replace_data(host, data);
+                    feedback(
+                        host,
+                        &format!("/rftoolsutility: hitblock-link unlinked{suffix}"),
+                    );
+                    return Flow::Cancel;
+                }
+                if machine_at(&*host, level, dest, SCREEN).is_none() {
+                    feedback(
+                        host,
+                        &format!(
+                            "/rftoolsutility: hitblock-link refused: {dest:?} is not a screen{suffix}"
+                        ),
+                    );
+                    return Flow::Cancel;
+                }
+                write_int(&mut data, "dx", dest[0] - pos[0]);
+                write_int(&mut data, "dy", dest[1] - pos[1]);
+                write_int(&mut data, "dz", dest[2] - pos[2]);
+                let _ = entity.replace_data(host, data);
+                feedback(
+                    host,
+                    &format!(
+                        "/rftoolsutility: hitblock-link linked {dest:?} dx={} dy={} dz={}{suffix}",
+                        dest[0] - pos[0],
+                        dest[1] - pos[1],
+                        dest[2] - pos[2]
+                    ),
+                );
             }
             ["rftoolsutility", "sensor"] => {
                 let Some(entity) = machine_at(&*host, level, pos, SENSOR) else {
@@ -8542,6 +12022,8 @@ fn set_energy(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], amount:
         (entity, RECEIVER_CAPACITY, "matter receiver")
     } else if let Some(entity) = machine_at(&*host, level, pos, ENV_CONTROLLER) {
         (entity, ENVIRONMENTAL_CAPACITY, "environmental controller")
+    } else if let Some(entity) = machine_at(&*host, level, pos, SCREEN_CONTROLLER) {
+        (entity, CONTROLLER_CAPACITY, "screen controller")
     } else {
         return "No machine there.".to_owned();
     };
@@ -9300,6 +12782,1420 @@ mod tests {
             probe_readout(None, None),
             "/rftoolsutility: probe dest=none status=none",
             "an absent component is the fresh probe"
+        );
+    }
+
+    #[test]
+    fn the_force_teleport_readout_is_the_line_the_harness_parses() {
+        assert_eq!(
+            probe_teleport_readout(
+                "fired dim=minecraft:the_end target=[203.5, 102.0, 12.5]",
+                Some("7"),
+            ),
+            "/rftoolsutility: probe-teleport fired dim=minecraft:the_end \
+             target=[203.5, 102.0, 12.5] nonce=7"
+        );
+        assert_eq!(
+            probe_teleport_readout("inert reason=not-ready", None),
+            "/rftoolsutility: probe-teleport inert reason=not-ready",
+            "an inert trigger names its reason and moves nobody"
+        );
+    }
+
+    #[test]
+    fn a_tablet_link_round_trips_through_its_component() {
+        let link = TabletLink {
+            dimension: "minecraft:the_end".to_owned(),
+            pos: [203, 101, 16],
+        };
+        assert_eq!(
+            tablet_link_of_body(&tablet_link_body(Some(&link))),
+            Some(link.clone()),
+            "the reference round-trips its compound body"
+        );
+        assert_eq!(
+            tablet_link_of_body(&tablet_link_body(None)),
+            None,
+            "an empty body is unlinked"
+        );
+        assert_eq!(
+            tablet_readout(Some(&link_of(203, 101, 16)), Some("HelloScreen"), Some("3")),
+            "/rftoolsutility: tablet screen=minecraft:the_end@[203, 101, 16] \
+             line=HelloScreen nonce=3"
+        );
+        assert_eq!(
+            tablet_readout(None, None, None),
+            "/rftoolsutility: tablet screen=none"
+        );
+    }
+
+    fn link_of(x: i32, y: i32, z: i32) -> TabletLink {
+        TabletLink {
+            dimension: "minecraft:the_end".to_owned(),
+            pos: [x, y, z],
+        }
+    }
+
+    #[test]
+    fn a_screen_module_round_trips_through_its_saved_compound() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_module(&mut modules, 2, "text", "HelloScreen"),
+            Ok(())
+        );
+        let mut data = Compound::new();
+        write_screen_modules(&mut data, &modules);
+        assert_eq!(screen_modules_of(&data), modules);
+        let empty_channels = RedstoneChannels::default();
+        assert_eq!(
+            screen_readout(
+                [203, 101, 8],
+                &modules,
+                &empty_channels,
+                None,
+                |_| None,
+                &[],
+                &[],
+                true,
+                None,
+                Some("5")
+            ),
+            "/rftoolsutility: screen at [203, 101, 8]: modules=1 powered=true \
+             [2]=text:\"HelloScreen\" color=ffffff align=left large=false nonce=5"
+        );
+        assert_eq!(
+            screen_readout(
+                [203, 101, 8],
+                &vec![None; SCREEN_MODULE_SLOTS],
+                &empty_channels,
+                None,
+                |_| None,
+                &[],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 8]: modules=0 powered=false"
+        );
+        // A forwarded hit round-trips and reads back on the screen line.
+        let hit = HitRecord {
+            from: [203, 101, 18],
+            face: [-1, 0, 0],
+            count: 2,
+        };
+        let mut hit_data = Compound::new();
+        write_screen_lasthit(&mut hit_data, &hit);
+        assert_eq!(screen_lasthit_of(&hit_data), Some(hit));
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &empty_channels,
+                None,
+                |_| None,
+                &[],
+                &[],
+                true,
+                Some(&hit),
+                Some("6")
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=true \
+             [2]=text:\"HelloScreen\" color=ffffff align=left large=false \
+             lasthit=[203, 101, 18]@[-1, 0, 0] count=2 nonce=6"
+        );
+        assert_eq!(
+            hitblock_readout([203, 101, 18], [0, 0, -2], 2, Some("7")),
+            "/rftoolsutility: hitblock at [203, 101, 18]: dx=0 dy=0 dz=-2 hits=2 nonce=7"
+        );
+    }
+
+    #[test]
+    fn a_redstone_module_round_trips_and_reads_its_channel_value() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(screen_set_redstone(&mut modules, 1, 5, true), Ok(()));
+        let mut data = Compound::new();
+        write_screen_modules(&mut data, &modules);
+        assert_eq!(screen_modules_of(&data), modules);
+
+        let mut channels = RedstoneChannels::default();
+        channels.set_value(5, 9);
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &channels,
+                None,
+                |_| None,
+                &[],
+                &[],
+                true,
+                None,
+                Some("7")
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=true \
+             [1]=redstone:channel=5 value=9 analog=true text=9 nonce=7"
+        );
+        // An unknown channel reads as a fresh 0 channel, as upstream's
+        // getOrCreateChannel does.
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [1]=redstone:channel=5 value=0 analog=true text=0"
+        );
+    }
+
+    #[test]
+    fn a_redstone_monitor_round_trips_and_reads_the_resolved_signal() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_redstone_monitor(&mut modules, 4, [203, 101, 10], ModuleSide::West, false),
+            Ok(())
+        );
+        let mut data = Compound::new();
+        write_screen_modules(&mut data, &modules);
+        assert_eq!(screen_modules_of(&data), modules);
+        // The resolved signal rides the first cell of the shared per-slot pair.
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[(4, [15, 0])],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [4]=redstone:channel=-1 target=203,101,10 side=west active=true value=15 \
+             analog=false text=on"
+        );
+        // An inactive module (a target past 64 blocks) ignores the list.
+        assert_eq!(
+            screen_set_redstone_monitor(&mut modules, 5, [203, 101, 90], ModuleSide::West, false),
+            Ok(())
+        );
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[(4, [15, 0]), (5, [15, 0])],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=2 powered=false \
+             [4]=redstone:channel=-1 target=203,101,10 side=west active=true value=15 \
+             analog=false text=on [5]=redstone:channel=-1 target=203,101,90 side=west \
+             active=false value=0 analog=false text=off"
+        );
+    }
+
+    #[test]
+    fn a_clock_module_round_trips_and_reads_the_level_time() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(screen_set_module(&mut modules, 4, "clock", "Noon"), Ok(()));
+        let mut data = Compound::new();
+        write_screen_modules(&mut data, &modules);
+        assert_eq!(screen_modules_of(&data), modules);
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                Some(6_000),
+                |_| None,
+                &[],
+                &[],
+                true,
+                None,
+                Some("8")
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=true \
+             [4]=clock:\"Noon\" time=12:00 text=\"Noon 12:00\" large=false nonce=8"
+        );
+        // A screen read with no level time still names the module but claims
+        // no time.
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [4]=clock:\"Noon\" time=none text=\"none\" large=false"
+        );
+    }
+
+    #[test]
+    fn a_counter_module_round_trips_and_reads_the_counter_count() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_counter(&mut modules, 6, [204, 101, 16], "Count"),
+            Ok(())
+        );
+        let mut data = Compound::new();
+        write_screen_modules(&mut data, &modules);
+        assert_eq!(screen_modules_of(&data), modules);
+        let counter_at = |target: [i32; 3]| (target == [204, 101, 16]).then_some(2);
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                counter_at,
+                &[],
+                &[],
+                false,
+                None,
+                Some("10")
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [6]=counter:\"Count\" target=204,101,16 active=true count=2 nonce=10"
+        );
+    }
+
+    #[test]
+    fn a_counter_module_reads_its_targets_count() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_counter(&mut modules, 6, [204, 101, 16], "Count"),
+            Ok(())
+        );
+        let counter_at = |target: [i32; 3]| (target == [204, 101, 16]).then_some(2);
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                counter_at,
+                &[],
+                &[],
+                true,
+                None,
+                Some("9")
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=true \
+             [6]=counter:\"Count\" target=204,101,16 active=true count=2 nonce=9"
+        );
+    }
+
+    #[test]
+    fn a_counter_module_beyond_64_blocks_reads_inactive_and_zero() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_counter(&mut modules, 7, [269, 101, 16], "Far"),
+            Ok(())
+        );
+        // The resolver still answers 2 for the far target: the range rule, not
+        // the lookup, must zero the count.
+        let counter_at = |_: [i32; 3]| Some(2);
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                counter_at,
+                &[],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [7]=counter:\"Far\" target=269,101,16 active=false count=0"
+        );
+    }
+
+    #[test]
+    fn a_counter_module_with_no_target_reads_invalid() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        modules[0] = Some(ScreenModule {
+            kind: ScreenModuleKind::Counter,
+            line: "Orphan".to_owned(),
+            ..ScreenModule::default()
+        });
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_: [i32; 3]| Some(2),
+                &[],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [0]=counter:\"Orphan\" target=none active=false count=invalid"
+        );
+    }
+
+    #[test]
+    fn a_counterplus_module_round_trips_and_reads_the_counters_count() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_counterplus(&mut modules, 0, [269, 101, 16], "Far"),
+            Ok(())
+        );
+        let mut data = Compound::new();
+        write_screen_modules(&mut data, &modules);
+        assert_eq!(screen_modules_of(&data), modules);
+        let counter_at = |target: [i32; 3]| (target == [269, 101, 16]).then_some(2);
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                counter_at,
+                &[],
+                &[],
+                false,
+                None,
+                Some("11")
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [0]=counter:\"Far\" target=269,101,16 plus=true active=true count=2 nonce=11"
+        );
+    }
+
+    #[test]
+    fn a_counterplus_module_beyond_64_blocks_reads_active_and_the_count() {
+        // The differential: the same 65-block target reads inactive for the
+        // plain module and active for the plus one.
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_counter(&mut modules, 0, [269, 101, 16], "Far"),
+            Ok(())
+        );
+        let counter_at = |_: [i32; 3]| Some(2);
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                counter_at,
+                &[],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [0]=counter:\"Far\" target=269,101,16 active=false count=0"
+        );
+        assert_eq!(
+            screen_set_counterplus(&mut modules, 0, [269, 101, 16], "Far"),
+            Ok(())
+        );
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                counter_at,
+                &[],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [0]=counter:\"Far\" target=269,101,16 plus=true active=true count=2"
+        );
+    }
+
+    #[test]
+    fn a_counterplus_module_on_a_target_without_a_counter_reads_zero() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_counterplus(&mut modules, 0, [203, 101, 16], "NoCounter"),
+            Ok(())
+        );
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [0]=counter:\"NoCounter\" target=203,101,16 plus=true active=true count=0"
+        );
+    }
+
+    #[test]
+    fn an_energy_module_round_trips_and_reads_the_targets_energy() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_energy(&mut modules, 6, [200, 101, 16], "Power", ModuleSide::Up),
+            Ok(())
+        );
+        let mut data = Compound::new();
+        write_screen_modules(&mut data, &modules);
+        assert_eq!(screen_modules_of(&data), modules);
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[(6, [5_000, 60_000])],
+                &[],
+                false,
+                None,
+                Some("11")
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [6]=energy:\"Power\" target=200,101,16 side=up active=true amount=5000 max=60000 \
+             nonce=11"
+        );
+    }
+
+    #[test]
+    fn an_energy_module_beyond_64_blocks_reads_inactive_and_zero() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_energy(&mut modules, 7, [269, 101, 16], "Far", ModuleSide::Down),
+            Ok(())
+        );
+        // The resolver still answers for the far target: the range rule, not
+        // the lookup, must zero the amount.
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[(7, [5_000, 60_000])],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [7]=energy:\"Far\" target=269,101,16 side=down active=false amount=0 max=0"
+        );
+    }
+
+    #[test]
+    fn an_energy_module_with_no_target_reads_invalid() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        modules[0] = Some(ScreenModule {
+            kind: ScreenModuleKind::Energy,
+            line: "Orphan".to_owned(),
+            ..ScreenModule::default()
+        });
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[(0, [5_000, 60_000])],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [0]=energy:\"Orphan\" target=none active=false amount=invalid"
+        );
+    }
+
+    #[test]
+    fn an_energy_module_on_a_target_without_energy_reads_zero() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_energy(&mut modules, 8, [203, 101, 16], "NoPower", ModuleSide::Down),
+            Ok(())
+        );
+        // No capability at the target: the resolver answers nothing, and the
+        // client's null data renders 0.
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [8]=energy:\"NoPower\" target=203,101,16 side=down active=true amount=0 max=0"
+        );
+    }
+
+    // Slice 59: the energy plus module (the same EnergyBarScreenModule with
+    // the plus flag: always active, five times the charge).
+
+    #[test]
+    fn an_energyplus_module_round_trips_and_reads_the_controllers_energy() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_energyplus(&mut modules, 6, [200, 101, 16], "Power", ModuleSide::Up),
+            Ok(())
+        );
+        let mut data = Compound::new();
+        write_screen_modules(&mut data, &modules);
+        assert_eq!(screen_modules_of(&data), modules);
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[(6, [5_000, 60_000])],
+                &[],
+                false,
+                None,
+                Some("12")
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [6]=energy:\"Power\" target=200,101,16 side=up plus=true active=true amount=5000 max=60000 \
+             nonce=12"
+        );
+    }
+
+    #[test]
+    fn an_energyplus_module_beyond_64_blocks_reads_active_and_the_amount() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_energyplus(&mut modules, 7, [269, 101, 16], "Far", ModuleSide::Down),
+            Ok(())
+        );
+        // 66 blocks away: the plain module reads inactive/0 (its own test),
+        // the plus module stays active and shows the resolved target.
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[(7, [5_000, 60_000])],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [7]=energy:\"Far\" target=269,101,16 side=down plus=true active=true amount=5000 max=60000"
+        );
+    }
+
+    #[test]
+    fn an_energyplus_module_on_a_target_without_energy_reads_zero() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_energyplus(&mut modules, 8, [203, 101, 16], "NoPower", ModuleSide::Down),
+            Ok(())
+        );
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [8]=energy:\"NoPower\" target=203,101,16 side=down plus=true active=true amount=0 max=0"
+        );
+    }
+
+    // Slice 60: the fluid plus module (the same FluidBarScreenModule with the
+    // plus flag: always active, five times the charge).
+
+    #[test]
+    fn a_fluidplus_module_round_trips_and_reads_the_tanks_fluid() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_fluidplus(&mut modules, 6, [202, 101, 16], "Mb"),
+            Ok(())
+        );
+        let mut data = Compound::new();
+        write_screen_modules(&mut data, &modules);
+        assert_eq!(screen_modules_of(&data), modules);
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[(6, [2_000, 32_000])],
+                &[],
+                false,
+                None,
+                Some("31")
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [6]=fluid:\"Mb\" target=202,101,16 plus=true active=true amount=2000 max=32000 nonce=31"
+        );
+    }
+
+    #[test]
+    fn a_fluidplus_module_beyond_64_blocks_reads_active_and_the_amount() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_fluidplus(&mut modules, 7, [269, 101, 16], "Far"),
+            Ok(())
+        );
+        // 66 blocks away: the plain module reads inactive/0 (its own test),
+        // the plus module stays active and shows the resolved target.
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[(7, [5_000, 32_000])],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [7]=fluid:\"Far\" target=269,101,16 plus=true active=true amount=5000 max=32000"
+        );
+    }
+
+    #[test]
+    fn a_fluidplus_module_on_a_target_without_fluid_reads_zero() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_fluidplus(&mut modules, 8, [203, 101, 16], "NoFluid"),
+            Ok(())
+        );
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [8]=fluid:\"NoFluid\" target=203,101,16 plus=true active=true amount=0 max=0"
+        );
+    }
+
+    #[test]
+    fn a_fluid_module_round_trips_and_reads_the_tanks_fluid() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_fluid(&mut modules, 6, [202, 101, 16], "Mb"),
+            Ok(())
+        );
+        let mut data = Compound::new();
+        write_screen_modules(&mut data, &modules);
+        assert_eq!(screen_modules_of(&data), modules);
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[(6, [2_000, 32_000])],
+                &[],
+                false,
+                None,
+                Some("21")
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [6]=fluid:\"Mb\" target=202,101,16 active=true amount=2000 max=32000 nonce=21"
+        );
+    }
+
+    #[test]
+    fn a_fluid_module_beyond_64_blocks_reads_inactive_and_zero() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_fluid(&mut modules, 7, [269, 101, 16], "Far"),
+            Ok(())
+        );
+        // The resolver still answers for the far target: the range rule, not
+        // the lookup, must zero the amount.
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[(7, [2_000, 32_000])],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [7]=fluid:\"Far\" target=269,101,16 active=false amount=0 max=0"
+        );
+    }
+
+    #[test]
+    fn a_fluid_module_with_no_target_reads_invalid() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        modules[0] = Some(ScreenModule {
+            kind: ScreenModuleKind::Fluid,
+            line: "Orphan".to_owned(),
+            ..ScreenModule::default()
+        });
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[(0, [2_000, 32_000])],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [0]=fluid:\"Orphan\" target=none active=false amount=invalid"
+        );
+    }
+
+    #[test]
+    fn a_fluid_module_on_a_target_without_fluid_reads_zero() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_fluid(&mut modules, 8, [203, 101, 16], "NoFluid"),
+            Ok(())
+        );
+        // No capability at the target: the resolver answers nothing, and the
+        // client's null data renders 0.
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [8]=fluid:\"NoFluid\" target=203,101,16 active=true amount=0 max=0"
+        );
+    }
+
+    #[test]
+    fn an_inventory_module_round_trips_and_reads_the_containers_slots() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_inventory(&mut modules, 8, [202, 101, 20], [0, 1, 2, 3]),
+            Ok(())
+        );
+        let mut data = Compound::new();
+        write_screen_modules(&mut data, &modules);
+        assert_eq!(screen_modules_of(&data), modules);
+        let view = InventoryView {
+            slots: 41,
+            stacks: [
+                Some(("minecraft:oak_planks".to_owned(), 1)),
+                None,
+                None,
+                None,
+            ],
+        };
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[],
+                &[(8, view)],
+                false,
+                None,
+                Some("22")
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [8]=inventory:target=202,101,20 active=true slots=41 \
+             [0]=minecraft:oak_planks x1 [1]=- [2]=- [3]=- nonce=22"
+        );
+    }
+
+    #[test]
+    fn an_inventory_module_beyond_64_blocks_reads_inactive_and_zero() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_inventory(&mut modules, 7, [269, 101, 16], [0, 1, 2, 3]),
+            Ok(())
+        );
+        // The resolver still answers for the far target: the range rule, not
+        // the lookup, must zero the read.
+        let view = InventoryView {
+            slots: 41,
+            stacks: [Some(("minecraft:diamond".to_owned(), 2)), None, None, None],
+        };
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[],
+                &[(7, view)],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [7]=inventory:target=269,101,16 active=false slots=0 [0]=- [1]=- [2]=- [3]=-"
+        );
+    }
+
+    #[test]
+    fn an_inventory_module_with_no_target_reads_invalid() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        modules[0] = Some(ScreenModule {
+            kind: ScreenModuleKind::Inventory,
+            ..ScreenModule::default()
+        });
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[],
+                &[(0, InventoryView::default())],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [0]=inventory:target=none active=false slots=invalid"
+        );
+    }
+
+    #[test]
+    fn an_inventory_module_on_a_target_without_items_reads_zero() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_inventory(&mut modules, 8, [203, 101, 16], [0, 1, 2, 3]),
+            Ok(())
+        );
+        // No item capability at the target: the resolver answers nothing, and
+        // the client's null data renders no stacks.
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [8]=inventory:target=203,101,16 active=true slots=0 [0]=- [1]=- [2]=- [3]=-"
+        );
+    }
+
+    #[test]
+    fn an_inventoryplus_module_round_trips_and_reads_the_containers_slots() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_inventoryplus(&mut modules, 8, [202, 101, 20], [0, 1, 2, 3]),
+            Ok(())
+        );
+        let mut data = Compound::new();
+        write_screen_modules(&mut data, &modules);
+        assert_eq!(screen_modules_of(&data), modules);
+        let view = InventoryView {
+            slots: 41,
+            stacks: [
+                Some(("minecraft:oak_planks".to_owned(), 1)),
+                None,
+                None,
+                None,
+            ],
+        };
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[],
+                &[(8, view)],
+                false,
+                None,
+                Some("22")
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [8]=inventory:target=202,101,20 plus=true active=true slots=41 \
+             [0]=minecraft:oak_planks x1 [1]=- [2]=- [3]=- nonce=22"
+        );
+    }
+
+    #[test]
+    fn an_inventoryplus_module_beyond_64_blocks_reads_active_and_the_slots() {
+        // The differential: the same 65-block target reads inactive for the
+        // plain module and active for the plus one.
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_inventory(&mut modules, 7, [269, 101, 16], [0, 1, 2, 3]),
+            Ok(())
+        );
+        let view = InventoryView {
+            slots: 41,
+            stacks: [Some(("minecraft:diamond".to_owned(), 2)), None, None, None],
+        };
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[],
+                &[(7, view.clone())],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [7]=inventory:target=269,101,16 active=false slots=0 [0]=- [1]=- [2]=- [3]=-"
+        );
+        assert_eq!(
+            screen_set_inventoryplus(&mut modules, 7, [269, 101, 16], [0, 1, 2, 3]),
+            Ok(())
+        );
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[],
+                &[(7, view)],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [7]=inventory:target=269,101,16 plus=true active=true slots=41 \
+             [0]=minecraft:diamond x2 [1]=- [2]=- [3]=-"
+        );
+    }
+
+    #[test]
+    fn an_inventoryplus_module_on_a_target_without_items_reads_zero() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_inventoryplus(&mut modules, 8, [203, 101, 16], [0, 1, 2, 3]),
+            Ok(())
+        );
+        // No item capability at the target: the resolver answers nothing, and
+        // the client's null data renders no stacks.
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [8]=inventory:target=203,101,16 plus=true active=true slots=0 [0]=- [1]=- [2]=- [3]=-"
+        );
+    }
+
+    #[test]
+    fn a_machineinfo_module_round_trips_and_reads_the_machines_energy() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_machineinfo(&mut modules, 7, [204, 101, 10], "Info", 0),
+            Ok(())
+        );
+        let mut data = Compound::new();
+        write_screen_modules(&mut data, &modules);
+        assert_eq!(screen_modules_of(&data), modules);
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[(7, [5_000, 50_000])],
+                &[],
+                false,
+                None,
+                Some("12")
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [7]=machineinfo:\"Info\" target=204,101,10 active=true tag=0 value=\"5000\" \
+             energy=5000 max=50000 progress=10 nonce=12"
+        );
+    }
+
+    #[test]
+    fn a_machineinfo_module_beyond_64_blocks_reads_inactive_and_zero() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_machineinfo(&mut modules, 6, [269, 101, 10], "Far", 0),
+            Ok(())
+        );
+        // The resolver still answers for the far target: the range rule, not
+        // the lookup, must zero the amount.
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[(6, [5_000, 50_000])],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [6]=machineinfo:\"Far\" target=269,101,10 active=false tag=0 value=\"<invalid>\" \
+             energy=0 max=0 progress=0"
+        );
+    }
+
+    #[test]
+    fn a_machineinfo_module_with_no_target_reads_invalid() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        modules[0] = Some(ScreenModule {
+            kind: ScreenModuleKind::MachineInfo,
+            line: "Orphan".to_owned(),
+            tag: 2,
+            ..ScreenModule::default()
+        });
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[(0, [5_000, 50_000])],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [0]=machineinfo:\"Orphan\" target=none active=false tag=2 \
+             value=\"<invalid>\" energy=0 max=0 progress=0"
+        );
+    }
+
+    #[test]
+    fn a_machineinfo_module_on_a_target_without_energy_reads_zero() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_machineinfo(&mut modules, 9, [203, 101, 16], "NoMachine", 1),
+            Ok(())
+        );
+        // No energy capability at the target: the resolver answers nothing,
+        // and the client's null data renders "<invalid>".
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [9]=machineinfo:\"NoMachine\" target=203,101,16 active=true tag=1 \
+             value=\"<invalid>\" energy=0 max=0 progress=0"
+        );
+    }
+
+    #[test]
+    fn a_machineinfo_tag_selects_its_field_in_the_readout() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_machineinfo(&mut modules, 7, [204, 101, 10], "Max", 1),
+            Ok(())
+        );
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[(7, [5_000, 50_000])],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [7]=machineinfo:\"Max\" target=204,101,10 active=true tag=1 value=\"50000\" \
+             energy=5000 max=50000 progress=10"
+        );
+        assert_eq!(
+            screen_set_machineinfo(&mut modules, 7, [204, 101, 10], "Bad", 9),
+            Ok(())
+        );
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[(7, [5_000, 50_000])],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [7]=machineinfo:\"Bad\" target=204,101,10 active=true tag=9 value=\"[BAD TAG]\" \
+             energy=5000 max=50000 progress=10"
+        );
+    }
+
+    #[test]
+    fn a_button_module_round_trips_and_reads_its_channel_value() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_button(&mut modules, 4, 31, true, "Press"),
+            Ok(())
+        );
+        let mut data = Compound::new();
+        write_screen_modules(&mut data, &modules);
+        assert_eq!(screen_modules_of(&data), modules);
+        let mut channels = RedstoneChannels::default();
+        channels.set_value(31, 15);
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &channels,
+                None,
+                |_| None,
+                &[],
+                &[],
+                false,
+                None,
+                Some("20")
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [4]=button:\"Press\" channel=31 toggle=true held=false value=15 state=on nonce=20"
+        );
+        // An unknown channel reads as a fresh 0 channel, as upstream's
+        // getOrCreateChannel does.
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &RedstoneChannels::default(),
+                None,
+                |_| None,
+                &[],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [4]=button:\"Press\" channel=31 toggle=true held=false value=0 state=off"
+        );
+    }
+
+    #[test]
+    fn a_button_press_writes_the_channel_table_and_the_readout_follows() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(
+            screen_set_button(&mut modules, 4, 31, true, "Press"),
+            Ok(())
+        );
+        let mut channels = RedstoneChannels::default();
+        assert_eq!(
+            button_press(&mut channels, modules[4].as_mut().expect("stored")),
+            Ok(15)
+        );
+        assert_eq!(
+            screen_readout(
+                [203, 101, 16],
+                &modules,
+                &channels,
+                None,
+                |_| None,
+                &[],
+                &[],
+                false,
+                None,
+                None
+            ),
+            "/rftoolsutility: screen at [203, 101, 16]: modules=1 powered=false \
+             [4]=button:\"Press\" channel=31 toggle=true held=false value=15 state=on"
+        );
+        // The table is what the transmitter/receiver pair reads: the same
+        // value answers a receiver's channel.
+        assert_eq!(
+            receiver_output(31, channels.value(31), false),
+            15,
+            "the pressed channel drives a digital receiver to 15"
+        );
+    }
+
+    #[test]
+    fn a_button_module_refuses_channel_minus_one_and_keeps_the_slot() {
+        let mut modules = vec![None; SCREEN_MODULE_SLOTS];
+        assert_eq!(screen_set_button(&mut modules, 4, 31, true, "Keep"), Ok(()));
+        assert_eq!(
+            screen_set_button(&mut modules, 4, REDSTONE_CHANNEL_UNSET, true, "Nope"),
+            Err("Module is not linked to redstone channel!".to_owned())
+        );
+        assert_eq!(
+            modules[4].as_ref().expect("intact").line,
+            "Keep",
+            "a refused channel changed nothing"
+        );
+    }
+
+    #[test]
+    fn a_button_module_component_round_trips_its_channel_toggle_and_line() {
+        let module = ScreenModule {
+            channel: 5,
+            toggle: true,
+            line: "Press".to_owned(),
+            ..ScreenModule::button()
+        };
+        let read = button_module_from(&button_module_body(&module));
+        assert_eq!(read.channel, 5);
+        assert!(read.toggle);
+        assert_eq!(read.line, "Press");
+        assert_eq!(read.kind, ScreenModuleKind::Button);
+        // An absent body is upstream's DEFAULT: an unset channel, no toggle.
+        let empty = button_module_from(&Compound::new());
+        assert_eq!(empty.channel, CHANNEL_UNSET);
+        assert!(!empty.toggle);
+        // The click's write is `withChannel`: only the channel changes.
+        let changed = module.with_channel(9);
+        assert_eq!(changed.channel, 9);
+        assert!(changed.toggle);
+        assert_eq!(changed.line, "Press");
+    }
+
+    #[test]
+    fn a_controller_screen_list_round_trips_through_its_compound() {
+        let screens = vec![[203, 101, 16], [200, 101, 8]];
+        let mut data = Compound::new();
+        write_controller_screens(&mut data, &screens);
+        assert_eq!(controller_screens_of(&data), screens);
+        assert_eq!(
+            screen_controller_readout([200, 101, 16], 5_000, &screens, Some("9")),
+            "/rftoolsutility: screen-controller at [200, 101, 16]: energy=5000/60000 \
+             screens=2 [203, 101, 16] [200, 101, 8] nonce=9"
+        );
+    }
+
+    #[test]
+    fn the_module_craft_readout_is_the_line_the_harness_parses() {
+        assert_eq!(
+            module_craft_readout(
+                "crafted result=rftoolsutility:regeneration_modulex1 mob=minecraft:witch percent=100",
+                Some("4"),
+            ),
+            "/rftoolsutility: module-craft crafted \
+             result=rftoolsutility:regeneration_modulex1 mob=minecraft:witch percent=100 nonce=4"
+        );
+        assert_eq!(
+            module_craft_readout("inert reason=syringe-low percent=50", None),
+            "/rftoolsutility: module-craft inert reason=syringe-low percent=50",
+            "a refused craft names its reason and consumes nothing"
         );
     }
 

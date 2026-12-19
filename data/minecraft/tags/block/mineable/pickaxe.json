@@ -20,6 +20,9 @@
     "rftoolsutility:redstone_transmitter",
     "rftoolsutility:redstone_receiver",
     "rftoolsutility:wire",
-    "rftoolsutility:environmental_controller"
+    "rftoolsutility:environmental_controller",
+    "rftoolsutility:screen",
+    "rftoolsutility:screen_controller",
+    "rftoolsutility:screen_hitblock"
   ]
 }

@@ -1,0 +1,19 @@
+{
+  "category": "misc",
+  "key": {
+    "X": "minecraft:comparator",
+    "Z": "#c:dyes/black",
+    "i": "#c:ingots/iron",
+    "r": "minecraft:redstone"
+  },
+  "pattern": [
+    " X ",
+    "rir",
+    " Z "
+  ],
+  "result": {
+    "count": 1,
+    "id": "rftoolsutility:counter_module"
+  },
+  "type": "minecraft:crafting_shaped"
+}
