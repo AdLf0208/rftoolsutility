@@ -9,7 +9,7 @@
 // fluid at a time, fills and drains from a bucket in the player's hand, and maps
 // its contents to a 0..8 render level.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// `TankConfiguration.MAXCAPACITY`'s default: the tank's size in millibuckets.
 pub const CAPACITY: i32 = 32_000;
@@ -196,6 +196,42 @@ pub fn bucket_click(held: &str, tank: &Tank) -> Click {
         };
     }
     Click::NotYours
+}
+
+/// Whether the tank's filter slot takes `item`
+/// (`TankTE.CONTAINER_FACTORY`'s `specific(s -> s.getItem() instanceof BucketItem)`):
+/// a fluid container, whose fluid locks the tank, or an empty bucket, which
+/// locks nothing. At this pin only the containers the tank reads are fluids,
+/// so a bucket of something the game has no fluid for is refused here (the
+/// engine's own `bucket_click` calls it no fluid container either).
+#[must_use]
+pub fn holds_filter_item(item: &str) -> bool {
+    // An empty bucket is a container with no fluid: upstream's `BucketItem`
+    // check takes it, and it locks nothing. Every other container this game
+    // has a fluid for locks the tank to that fluid.
+    item == "minecraft:bucket" || held_fluid(item).is_some()
+}
+
+/// What `held` does to `tank` when the filter slot holds `filter`
+/// (`TankTE.isFluidValid`): a pour is refused unless the slot is empty or the
+/// filter names the poured fluid; draining is never filtered.
+#[must_use]
+pub fn bucket_click_filtered(held: &str, tank: &Tank, filter: Option<&str>) -> Click {
+    let click = bucket_click(held, tank);
+    match (click, filter) {
+        (Click::Fill { .. }, Some(item)) if !filter_admits(item, held) => Click::Refused,
+        _ => click,
+    }
+}
+
+/// Whether the filter stack `item` lets `held` pour: a filled bucket admits
+/// only its own fluid, an empty bucket admits any, and a stack the tank cannot
+/// read locks it rather than silently admitting everything.
+fn filter_admits(item: &str, held: &str) -> bool {
+    match held_fluid(item) {
+        Some(locked) => held_fluid(held) == Some(locked),
+        None => item == "minecraft:bucket",
+    }
 }
 
 /// What a broken tank carries on its item: what it holds, or nothing when it is
@@ -1157,6 +1193,999 @@ pub fn syringe_is_full(data: &SyringeData) -> bool {
 /// Whether the syringe satisfies a syringe module recipe for `mob`
 /// (`SyringeBasedRecipe.matches`): the stored mob is the recipe's mob at percent ≥ 100.
 #[must_use]
+/// Slice 46: a syringe module recipe's grid match (`SyringeBasedRecipe.matches:62-80`):
+/// the shaped pattern (item ids per cell, `None` for an empty cell) plus the
+/// syringe cell holding a syringe whose mob is the recipe's mob at percent ≥ 100.
+/// Tag cells are carried as `tag:<id>` markers the grid ids never equal, so a
+/// recipe naming a tag cell (blindness) cannot match here — the precise
+/// sub-block recorded in the slice-46 gate.
+pub fn syringe_recipe_matches(
+    cells: &[Option<String>],
+    syringe_index: usize,
+    mob: &str,
+    grid: &[Option<&str>],
+    syringe: Option<&SyringeData>,
+) -> bool {
+    if cells.len() != grid.len() || syringe_index >= cells.len() {
+        return false;
+    }
+    for (index, (want, got)) in cells.iter().zip(grid.iter()).enumerate() {
+        if index == syringe_index {
+            if *got != Some("rftoolsutility:syringe") {
+                return false;
+            }
+        } else if want.as_deref() != *got {
+            return false;
+        }
+    }
+    match syringe {
+        Some(data) => syringe_matches_recipe(data, mob),
+        None => false,
+    }
+}
+
+/// Slice 47/51/52: which screen module kind a slot carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ScreenModuleKind {
+    /// `TextScreenModule` (slice 47).
+    #[default]
+    Text,
+    /// `RedstoneScreenModule` (slice 51).
+    Redstone,
+    /// `ClockScreenModule` (slice 52).
+    Clock,
+    /// `CounterScreenModule` (slice 53).
+    Counter,
+    /// `EnergyBarScreenModule` (slice 54).
+    Energy,
+    /// `FluidBarScreenModule` (slice 55).
+    Fluid,
+    /// `InventoryScreenModule` (slice 56).
+    Inventory,
+    /// `MachineInformationScreenModule` (slice 57).
+    MachineInfo,
+    /// `ButtonScreenModule` (slice 58).
+    Button,
+}
+
+/// Slice 54: the face a screen module reaches its target through
+/// (`EnergyBarScreenModule.side`, upstream's `Direction`; its `DEFAULT` is
+/// `Direction.DOWN`). The readout and the capability lookup use it as the
+/// target block's face.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ModuleSide {
+    /// `Direction.DOWN`, upstream's default.
+    #[default]
+    Down,
+    Up,
+    North,
+    South,
+    West,
+    East,
+}
+
+impl ModuleSide {
+    /// The six faces, in the pin `Direction` order (`Down`, `Up`, `North`,
+    /// `South`, `West`, `East`), which is also the saved int order.
+    pub const ALL: [Self; 6] = [
+        Self::Down,
+        Self::Up,
+        Self::North,
+        Self::South,
+        Self::West,
+        Self::East,
+    ];
+
+    /// The side's name in the command and the readout.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Down => "down",
+            Self::Up => "up",
+            Self::North => "north",
+            Self::South => "south",
+            Self::West => "west",
+            Self::East => "east",
+        }
+    }
+
+    /// The side a saved int names (`None` for anything outside 0..6, which
+    /// reads as the default).
+    #[must_use]
+    pub fn from_index(index: i32) -> Option<Self> {
+        usize::try_from(index)
+            .ok()
+            .and_then(|index| Self::ALL.get(index).copied())
+    }
+
+    /// The saved int (`Direction`'s pin order).
+    #[must_use]
+    pub fn index(self) -> i32 {
+        match self {
+            Self::Down => 0,
+            Self::Up => 1,
+            Self::North => 2,
+            Self::South => 3,
+            Self::West => 4,
+            Self::East => 5,
+        }
+    }
+
+    /// Slice 65: the face opposite this one (`Direction.getOpposite`).
+    #[must_use]
+    pub fn opposite(self) -> Self {
+        match self {
+            Self::Down => Self::Up,
+            Self::Up => Self::Down,
+            Self::North => Self::South,
+            Self::South => Self::North,
+            Self::West => Self::East,
+            Self::East => Self::West,
+        }
+    }
+
+    /// Slice 65: the block offset this face names (`Direction`'s normal).
+    #[must_use]
+    pub fn offset(self) -> [i32; 3] {
+        match self {
+            Self::Down => [0, -1, 0],
+            Self::Up => [0, 1, 0],
+            Self::North => [0, 0, -1],
+            Self::South => [0, 0, 1],
+            Self::West => [-1, 0, 0],
+            Self::East => [1, 0, 0],
+        }
+    }
+}
+
+/// Slice 47: the screen's text module (`TextScreenModule`, upstream's
+/// `record (line, color, align, large)` with `DEFAULT ("", 0xffffff, LEFT, false)`).
+/// Slice 51 adds the redstone module (`RedstoneScreenModule`): a channel
+/// reference and its display mode, resolved against the world's channel table
+/// when the screen is read. Alignment is stored (`left` here) for readout
+/// fidelity; the remaining 27 module kinds are the gap list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScreenModule {
+    pub kind: ScreenModuleKind,
+    pub line: String,
+    pub color: u32,
+    pub align_left: bool,
+    pub large: bool,
+    /// The redstone module's channel (`-1` upstream is the block-monitor mode,
+    /// written by [`screen_set_redstone_monitor`]).
+    pub channel: i32,
+    /// The redstone module's display mode: the exact value instead of on/off.
+    pub analog: bool,
+    /// Slice 53: the counter module's referenced counter block
+    /// (`CounterScreenModule.pos`; `None` is upstream's invalid position).
+    pub target: Option<[i32; 3]>,
+    /// Slice 54: the energy module's target face
+    /// (`EnergyBarScreenModule.side`).
+    pub side: ModuleSide,
+    /// Slice 56: the inventory module's four configured slot indices
+    /// (`InventoryScreenModule.slot1..slot4`; upstream's `DEFAULT` is -1 for
+    /// each, the empty cell).
+    pub slots: [i32; 4],
+    /// Slice 57: the machine information module's selected information tag
+    /// (`MachineInformationScreenModule.tag`, an index into the target
+    /// machine's own tag list; this port's fixed list is 0 = stored energy,
+    /// 1 = buffer capacity, 2 = charge progress).
+    pub tag: i32,
+    /// Slice 58: the button module's toggle mode
+    /// (`ButtonScreenModule.toggle`): a toggle press flips the channel between
+    /// 0 and 15, a non-toggle press is 15 while the button is held.
+    pub toggle: bool,
+    /// Slice 58: the button module's mouse-down state for a non-toggle press
+    /// (upstream's client-side `activated`): the first press holds the channel
+    /// at 15, the next press is the release that clears it to 0.
+    pub held: bool,
+    /// Slice 59/60/61: the plus variant of the module (`GenericModuleItem.
+    /// isPlusModule`, true for the `energyplus_module`, `fluidplus_module` and
+    /// `counterplus_module` items): its `validate` is always active and the
+    /// controller charges five times its per-tick cost
+    /// (`ScreenTileEntity.java:660-663`).
+    pub plus: bool,
+}
+
+impl Default for ScreenModule {
+    fn default() -> Self {
+        Self {
+            kind: ScreenModuleKind::Text,
+            line: String::new(),
+            color: 0x00ff_ffff,
+            align_left: true,
+            large: false,
+            channel: REDSTONE_CHANNEL_UNSET,
+            analog: false,
+            target: None,
+            side: ModuleSide::default(),
+            slots: [-1; 4],
+            tag: 0,
+            toggle: false,
+            held: false,
+            plus: false,
+        }
+    }
+}
+
+/// The screen's module slots (`ScreenContainer.SCREEN_MODULES`).
+pub const SCREEN_MODULE_SLOTS: usize = 11;
+
+/// Slice 64: the button module item's own data (`ButtonScreenModule`, the component
+/// `ScreenModule.MODULE_BUTTON_DATA` carries). The renderer fields (button text, two colors,
+/// alignment) are not ported; `channel`, `toggle` and `line` are the ones the press reads.
+impl ScreenModule {
+    /// `ButtonScreenModule.DEFAULT`: an unset channel, no toggle, an empty label.
+    #[must_use]
+    pub fn button() -> Self {
+        Self {
+            kind: ScreenModuleKind::Button,
+            ..Self::default()
+        }
+    }
+
+    /// `ButtonScreenModule.withChannel`: the same module data with only its channel changed.
+    #[must_use]
+    pub fn with_channel(&self, channel: i32) -> Self {
+        Self {
+            channel,
+            ..self.clone()
+        }
+    }
+}
+
+/// The redstone module's unset channel: upstream's `RedstoneScreenModule.DEFAULT`
+/// is -1, the block-monitor mode [`screen_set_redstone_monitor`] writes.
+pub const REDSTONE_CHANNEL_UNSET: i32 = -1;
+
+/// The redstone module's digital texts (`RedstoneScreenModule.DEFAULT`:
+/// `yestext` "on", `notext` "off"); the per-module GUI texts are not carried.
+pub const REDSTONE_YES_TEXT: &str = "on";
+pub const REDSTONE_NO_TEXT: &str = "off";
+
+/// Write one module into a screen's slot list. The text and clock modules go
+/// through here (the redstone module has its own [`screen_set_redstone`],
+/// since its two fields do not fit the command's one-word text): any other
+/// kind is refused by name and changes nothing, as is a slot outside the
+/// screen's eleven. Answers the refusal text, or `Ok(())` with the module
+/// stored.
+pub fn screen_set_module(
+    modules: &mut [Option<ScreenModule>],
+    slot: usize,
+    kind: &str,
+    line: &str,
+) -> Result<(), String> {
+    if slot >= SCREEN_MODULE_SLOTS || slot >= modules.len() {
+        return Err(format!(
+            "slot {slot} is outside the screen's {SCREEN_MODULE_SLOTS} module slots"
+        ));
+    }
+    let kind = match kind {
+        "text" => ScreenModuleKind::Text,
+        "clock" => ScreenModuleKind::Clock,
+        other => return Err(format!("unknown module {other}")),
+    };
+    modules[slot] = Some(ScreenModule {
+        kind,
+        line: line.to_owned(),
+        ..ScreenModule::default()
+    });
+    Ok(())
+}
+
+/// Slice 51: write a redstone module into a screen's slot list
+/// (`RedstoneScreenModule`: a channel reference and the analog display mode;
+/// the GUI's channel/analog editor is this command). A negative channel is
+/// upstream's block-monitor mode, which this channel-mode command refuses
+/// (the monitor has its own [`screen_set_redstone_monitor`]), and a slot
+/// outside the eleven changes nothing. Answers the refusal text, or `Ok(())`.
+pub fn screen_set_redstone(
+    modules: &mut [Option<ScreenModule>],
+    slot: usize,
+    channel: i32,
+    analog: bool,
+) -> Result<(), String> {
+    if slot >= SCREEN_MODULE_SLOTS || slot >= modules.len() {
+        return Err(format!(
+            "slot {slot} is outside the screen's {SCREEN_MODULE_SLOTS} module slots"
+        ));
+    }
+    if channel < 0 {
+        return Err(format!(
+            "channel {channel} is the block-monitor mode, not ported"
+        ));
+    }
+    modules[slot] = Some(ScreenModule {
+        kind: ScreenModuleKind::Redstone,
+        channel,
+        analog,
+        ..ScreenModule::default()
+    });
+    Ok(())
+}
+
+/// Slice 65: write the redstone module's block-monitor mode
+/// (`RedstoneScreenModule` with `channel == -1`): the referenced block, the face
+/// it is read through and the analog display flag. Upstream's `getData` reads
+/// `world.getSignal(pos.relative(side), side.getOpposite())`, so the module
+/// reaches the block on its `side` and asks it for the signal toward the target.
+/// A slot outside the eleven changes nothing. Answers the refusal text, or
+/// `Ok(())` with the module stored.
+pub fn screen_set_redstone_monitor(
+    modules: &mut [Option<ScreenModule>],
+    slot: usize,
+    target: [i32; 3],
+    side: ModuleSide,
+    analog: bool,
+) -> Result<(), String> {
+    if slot >= SCREEN_MODULE_SLOTS || slot >= modules.len() {
+        return Err(format!(
+            "slot {slot} is outside the screen's {SCREEN_MODULE_SLOTS} module slots"
+        ));
+    }
+    modules[slot] = Some(ScreenModule {
+        kind: ScreenModuleKind::Redstone,
+        channel: REDSTONE_CHANNEL_UNSET,
+        target: Some(target),
+        side,
+        analog,
+        ..ScreenModule::default()
+    });
+    Ok(())
+}
+
+/// Slice 65: the block a block-monitor module reads and the face it asks for
+/// (`RedstoneScreenModule.getData`: `pos.relative(side), side.getOpposite()`) -
+/// the neighbour on the module's side, asked for the signal toward the target.
+#[must_use]
+pub fn redstone_monitor_query(target: [i32; 3], side: ModuleSide) -> ([i32; 3], ModuleSide) {
+    let offset = side.offset();
+    (
+        [
+            target[0] + offset[0],
+            target[1] + offset[1],
+            target[2] + offset[2],
+        ],
+        side.opposite(),
+    )
+}
+
+/// Slice 65: `RedstoneScreenModule.validate`'s active rule for the
+/// block-monitor mode: the target is loaded and in the screen's own dimension
+/// (by construction here, the counter/energy precedent) and at most 64 blocks
+/// away per axis.
+#[must_use]
+pub fn redstone_monitor_module_active(screen_pos: [i32; 3], target: [i32; 3]) -> bool {
+    within_64_blocks(screen_pos, target)
+}
+
+/// Slice 48: the screen controller's energy (`ScreenConfiguration`):
+/// a 60,000 FE buffer filled at 1,000/tick (`defineInRange("screenControllerMaxRF", 60000…)`
+/// and `screenControllerRFPerTick` 1000), drained every 20 ticks by each linked
+/// screen's modules at their per-tick cost (`ScreenControllerTileEntity.tickServer`).
+pub const CONTROLLER_CAPACITY: i32 = 60_000;
+
+/// Slice 48: the text module's per-tick cost (`TextScreenModule.getRfPerTick`
+/// reads `TEXT_RFPERTICK`, whose config default is 0 —
+/// `defineInRange("textRFPerTick", 0, 0, …)`), so a text-only screen draws
+/// nothing in the pass while still being power-gated by it.
+pub const TEXT_RF_PER_TICK: i32 = 0;
+
+/// Slice 51: the redstone module's per-tick cost (`RedstoneScreenModule.
+/// getRfPerTick` reads `REDSTONE_RFPERTICK`, config default 4 —
+/// `defineInRange("redstoneRFPerTick", 4, 0, …)`).
+pub const REDSTONE_RF_PER_TICK: i32 = 4;
+
+/// Slice 52: the clock module's per-tick cost (`ClockScreenModule.getRfPerTick`
+/// reads `CLOCK_RFPERTICK`, config default 1 —
+/// `defineInRange("clockRFPerTick", 1, 0, …)`).
+pub const CLOCK_RF_PER_TICK: i32 = 1;
+
+/// Slice 53: the counter module's per-tick cost (`CounterScreenModule.
+/// getRfPerTick` reads `COUNTER_RFPERTICK`, config default 4 —
+/// `defineInRange("counterRFPerTick", 4, 0, …)`).
+pub const COUNTER_RF_PER_TICK: i32 = 4;
+
+/// Slice 54: the energy module's per-tick cost (`EnergyBarScreenModule.
+/// getRfPerTick` reads `ENERGY_RFPERTICK`, config default 4 —
+/// `defineInRange("energyRFPerTick", 4, 0, …)`).
+pub const ENERGY_RF_PER_TICK: i32 = 4;
+
+/// Slice 59: a plus module's charge multiplier (`ScreenTileEntity.java:663`:
+/// `totalRfPerTick += screenModule.getRfPerTick() * (isPlus ? 5 : 1)`), so an
+/// `energyplus_module` costs 20 a tick and 400 a 20-tick pass.
+pub const PLUS_RF_MULTIPLIER: i32 = 5;
+
+/// Slice 55: the fluid module's per-tick cost (`FluidBarScreenModule.
+/// getRfPerTick` reads `FLUID_RFPERTICK`, config default 4 —
+/// `defineInRange("fluidRFPerTick", 4, 0, …)`).
+pub const FLUID_RF_PER_TICK: i32 = 4;
+
+/// Slice 56: the inventory module's per-tick cost (`InventoryScreenModule.
+/// getRfPerTick` reads `ITEMSTACK_RFPERTICK`, config default 4 -
+/// `defineInRange("itemstackRFPerTick", 4, 0, …)`).
+pub const INVENTORY_RF_PER_TICK: i32 = 4;
+
+/// Slice 57: the machine information module's per-tick cost
+/// (`MachineInformationScreenModule.getRfPerTick` reads `MACHINEINFO_RFPERTICK`,
+/// config default 4 - `defineInRange("machineInfoRFPerTick", 4, 0, …)`).
+pub const MACHINEINFO_RF_PER_TICK: i32 = 4;
+
+/// Slice 58: the button module's per-tick cost (`ButtonScreenModule.
+/// getRfPerTick` reads `BUTTON_RFPERTICK`, config default 9 -
+/// `defineInRange("buttonRFPerTick", 9, 0, ...)`).
+pub const BUTTON_RF_PER_TICK: i32 = 9;
+
+/// One screen's 20-tick pass cost: its modules' per-tick costs summed, times
+/// the 20-tick pass (`screen.getTotalRfPerTick() * 20` upstream).
+pub fn screen_pass_cost(modules: &[Option<ScreenModule>]) -> i32 {
+    modules
+        .iter()
+        .flatten()
+        .map(|module| match module.kind {
+            ScreenModuleKind::Text => TEXT_RF_PER_TICK,
+            ScreenModuleKind::Redstone => REDSTONE_RF_PER_TICK,
+            ScreenModuleKind::Clock => CLOCK_RF_PER_TICK,
+            // Slice 61: the counter plus module is charged five times.
+            ScreenModuleKind::Counter if module.plus => COUNTER_RF_PER_TICK * PLUS_RF_MULTIPLIER,
+            ScreenModuleKind::Counter => COUNTER_RF_PER_TICK,
+            // Slice 59: a plus module is charged five times its own cost.
+            ScreenModuleKind::Energy if module.plus => ENERGY_RF_PER_TICK * PLUS_RF_MULTIPLIER,
+            ScreenModuleKind::Energy => ENERGY_RF_PER_TICK,
+            // Slice 60: the fluid plus module is charged the same five times.
+            ScreenModuleKind::Fluid if module.plus => FLUID_RF_PER_TICK * PLUS_RF_MULTIPLIER,
+            ScreenModuleKind::Fluid => FLUID_RF_PER_TICK,
+            // Slice 62: the inventory plus module is charged five times.
+            ScreenModuleKind::Inventory if module.plus => {
+                INVENTORY_RF_PER_TICK * PLUS_RF_MULTIPLIER
+            }
+            ScreenModuleKind::Inventory => INVENTORY_RF_PER_TICK,
+            ScreenModuleKind::MachineInfo => MACHINEINFO_RF_PER_TICK,
+            ScreenModuleKind::Button => BUTTON_RF_PER_TICK,
+        })
+        .sum::<i32>()
+        * 20
+}
+
+/// Slice 51: the redstone module's displayed text, upstream's client rule
+/// (`RedstoneClientScreenModule.render`): analog mode shows the exact value,
+/// digital mode shows the yes text when the value is positive and the no text
+/// otherwise.
+pub fn redstone_module_text(value: i32, analog: bool) -> String {
+    if analog {
+        value.to_string()
+    } else if value > 0 {
+        REDSTONE_YES_TEXT.to_owned()
+    } else {
+        REDSTONE_NO_TEXT.to_owned()
+    }
+}
+
+/// Slice 52: the clock module's time of day, upstream's client arithmetic
+/// (`ClockClientScreenModule.render`): `hour = (time / 1000 + 6) % 24`,
+/// `minute = (time % 1000) * 60 / 1000`, printed `%02d:%02d` (English locale).
+/// `day_time` is the level's time of day in ticks.
+pub fn clock_module_time(day_time: i64) -> String {
+    let hour = (day_time / 1000 + 6).rem_euclid(24);
+    let minute = (day_time % 1000) * 60 / 1000;
+    format!("{hour:02}:{minute:02}")
+}
+
+/// Slice 52: the clock module's rendered line, upstream's
+/// `data.getLine() + " " + timeString`.
+pub fn clock_module_text(line: &str, day_time: i64) -> String {
+    format!("{line} {}", clock_module_time(day_time))
+}
+
+/// Slice 53: `CounterScreenModule.validate`'s active rule: the target is active
+/// only in the module's own dimension (the command writes it from the screen's
+/// level, so the dimension always matches here) and within 64 blocks per axis.
+pub fn counter_module_active(screen_pos: [i32; 3], target: [i32; 3]) -> bool {
+    within_64_blocks(screen_pos, target)
+}
+
+/// The artefact's shared `validate` range rule (`CounterScreenModule.validate`,
+/// `EnergyBarScreenModule.validate`, `FluidBarScreenModule.validate`): at most
+/// 64 blocks per axis from the screen. The dimension is the screen's by
+/// construction.
+fn within_64_blocks(screen_pos: [i32; 3], target: [i32; 3]) -> bool {
+    (0..3).all(|axis| (target[axis] - screen_pos[axis]).abs() <= 64)
+}
+
+/// Slice 61: `CounterScreenModule.validate` for a plus module (`isPlus` true):
+/// upstream answers `withActive(true)` before looking at the position, so the
+/// 64-block rule does not apply.
+pub fn counterplus_module_active() -> bool {
+    true
+}
+
+/// Slice 54: `EnergyBarScreenModule.validate`'s active rule, the same
+/// dimension + 64-blocks-per-axis rule as the counter's.
+pub fn energy_module_active(screen_pos: [i32; 3], target: [i32; 3]) -> bool {
+    within_64_blocks(screen_pos, target)
+}
+
+/// Slice 59: `EnergyBarScreenModule.validate` for a plus module
+/// (`isPlus` true): upstream answers `withActive(true)` before looking at the
+/// position, so the 64-block rule does not apply.
+pub fn energyplus_module_active() -> bool {
+    true
+}
+
+/// Slice 55: `FluidBarScreenModule.validate`'s active rule, the same
+/// dimension + 64-blocks-per-axis rule as the counter's and the energy's.
+pub fn fluid_module_active(screen_pos: [i32; 3], target: [i32; 3]) -> bool {
+    within_64_blocks(screen_pos, target)
+}
+
+/// Slice 60: `FluidBarScreenModule.validate` for a plus module (`isPlus`
+/// true): upstream answers `withActive(true)` before looking at the position,
+/// so the 64-block rule does not apply.
+pub fn fluidplus_module_active() -> bool {
+    true
+}
+
+/// Slice 55: write a fluid module into a screen's slot list
+/// (`FluidBarScreenModule`: the referenced tank position and the label line).
+/// A slot outside the eleven changes nothing. Answers the refusal text, or
+/// `Ok(())` with the module stored.
+pub fn screen_set_fluid(
+    modules: &mut [Option<ScreenModule>],
+    slot: usize,
+    target: [i32; 3],
+    line: &str,
+) -> Result<(), String> {
+    if slot >= SCREEN_MODULE_SLOTS || slot >= modules.len() {
+        return Err(format!(
+            "slot {slot} is outside the screen's {SCREEN_MODULE_SLOTS} module slots"
+        ));
+    }
+    modules[slot] = Some(ScreenModule {
+        kind: ScreenModuleKind::Fluid,
+        line: line.to_owned(),
+        target: Some(target),
+        ..ScreenModule::default()
+    });
+    Ok(())
+}
+
+/// Slice 60: write a fluid plus module into a screen's slot list
+/// (`FluidPlusModuleItem`: the same `FluidBarScreenModule` with the plus
+/// flag, which makes it always active and five times as expensive). A slot
+/// outside the eleven changes nothing. Answers the refusal text, or `Ok(())`
+/// with the module stored.
+pub fn screen_set_fluidplus(
+    modules: &mut [Option<ScreenModule>],
+    slot: usize,
+    target: [i32; 3],
+    line: &str,
+) -> Result<(), String> {
+    if slot >= SCREEN_MODULE_SLOTS || slot >= modules.len() {
+        return Err(format!(
+            "slot {slot} is outside the screen's {SCREEN_MODULE_SLOTS} module slots"
+        ));
+    }
+    modules[slot] = Some(ScreenModule {
+        kind: ScreenModuleKind::Fluid,
+        line: line.to_owned(),
+        target: Some(target),
+        plus: true,
+        ..ScreenModule::default()
+    });
+    Ok(())
+}
+
+/// Slice 53: write a counter module into a screen's slot list
+/// (`CounterScreenModule`: the referenced counter position and the label
+/// line). A slot outside the eleven changes nothing. Answers the refusal text,
+/// or `Ok(())` with the module stored.
+pub fn screen_set_counter(
+    modules: &mut [Option<ScreenModule>],
+    slot: usize,
+    target: [i32; 3],
+    line: &str,
+) -> Result<(), String> {
+    if slot >= SCREEN_MODULE_SLOTS || slot >= modules.len() {
+        return Err(format!(
+            "slot {slot} is outside the screen's {SCREEN_MODULE_SLOTS} module slots"
+        ));
+    }
+    modules[slot] = Some(ScreenModule {
+        kind: ScreenModuleKind::Counter,
+        line: line.to_owned(),
+        target: Some(target),
+        ..ScreenModule::default()
+    });
+    Ok(())
+}
+
+/// Slice 61: write a counter plus module into a screen's slot list
+/// (`CounterPlusModuleItem`: the same `CounterScreenModule` with the plus
+/// flag, which makes it always active and five times as expensive). A slot
+/// outside the eleven changes nothing. Answers the refusal text, or `Ok(())`
+/// with the module stored.
+pub fn screen_set_counterplus(
+    modules: &mut [Option<ScreenModule>],
+    slot: usize,
+    target: [i32; 3],
+    line: &str,
+) -> Result<(), String> {
+    if slot >= SCREEN_MODULE_SLOTS || slot >= modules.len() {
+        return Err(format!(
+            "slot {slot} is outside the screen's {SCREEN_MODULE_SLOTS} module slots"
+        ));
+    }
+    modules[slot] = Some(ScreenModule {
+        kind: ScreenModuleKind::Counter,
+        line: line.to_owned(),
+        target: Some(target),
+        plus: true,
+        ..ScreenModule::default()
+    });
+    Ok(())
+}
+
+/// Slice 54: write an energy module into a screen's slot list
+/// (`EnergyBarScreenModule`: the referenced block position, the target face and
+/// the label line). A slot outside the eleven changes nothing. Answers the
+/// refusal text, or `Ok(())` with the module stored.
+pub fn screen_set_energy(
+    modules: &mut [Option<ScreenModule>],
+    slot: usize,
+    target: [i32; 3],
+    line: &str,
+    side: ModuleSide,
+) -> Result<(), String> {
+    if slot >= SCREEN_MODULE_SLOTS || slot >= modules.len() {
+        return Err(format!(
+            "slot {slot} is outside the screen's {SCREEN_MODULE_SLOTS} module slots"
+        ));
+    }
+    modules[slot] = Some(ScreenModule {
+        kind: ScreenModuleKind::Energy,
+        line: line.to_owned(),
+        target: Some(target),
+        side,
+        ..ScreenModule::default()
+    });
+    Ok(())
+}
+
+/// Slice 56: `InventoryScreenModule.validate`'s active rule, the same
+/// dimension + 64-blocks-per-axis rule as the counter's, the energy's and the
+/// fluid's.
+pub fn inventory_module_active(screen_pos: [i32; 3], target: [i32; 3]) -> bool {
+    within_64_blocks(screen_pos, target)
+}
+
+/// Slice 62: `InventoryScreenModule.validate` for a plus module (`isPlus`
+/// true): upstream answers `withActive(true)` before looking at the position,
+/// so the 64-block rule does not apply.
+pub fn inventoryplus_module_active() -> bool {
+    true
+}
+
+/// Slice 59: write an energy plus module into a screen's slot list
+/// (`EnergyPlusModuleItem`: the same `EnergyBarScreenModule` with the plus
+/// flag, which makes it always active and five times as expensive). A slot
+/// outside the eleven changes nothing. Answers the refusal text, or `Ok(())`
+/// with the module stored.
+pub fn screen_set_energyplus(
+    modules: &mut [Option<ScreenModule>],
+    slot: usize,
+    target: [i32; 3],
+    line: &str,
+    side: ModuleSide,
+) -> Result<(), String> {
+    if slot >= SCREEN_MODULE_SLOTS || slot >= modules.len() {
+        return Err(format!(
+            "slot {slot} is outside the screen's {SCREEN_MODULE_SLOTS} module slots"
+        ));
+    }
+    modules[slot] = Some(ScreenModule {
+        kind: ScreenModuleKind::Energy,
+        line: line.to_owned(),
+        target: Some(target),
+        side,
+        plus: true,
+        ..ScreenModule::default()
+    });
+    Ok(())
+}
+
+/// Slice 56: one configured inventory-module slot resolved against the target's
+/// item handler (`InventoryScreenModule.getItemStack`): -1 is the empty cell,
+/// an index past the handler's size reads empty, otherwise the slot itself.
+pub fn inventory_slot_index(index: i32, size: usize) -> Option<usize> {
+    usize::try_from(index).ok().filter(|slot| *slot < size)
+}
+
+/// Slice 56: write an inventory module into a screen's slot list
+/// (`InventoryScreenModule`: the referenced container position and the four
+/// slot indices its GUI edits). A slot outside the eleven changes nothing.
+/// Answers the refusal text, or `Ok(())` with the module stored.
+pub fn screen_set_inventory(
+    modules: &mut [Option<ScreenModule>],
+    slot: usize,
+    target: [i32; 3],
+    slots: [i32; 4],
+) -> Result<(), String> {
+    if slot >= SCREEN_MODULE_SLOTS || slot >= modules.len() {
+        return Err(format!(
+            "slot {slot} is outside the screen's {SCREEN_MODULE_SLOTS} module slots"
+        ));
+    }
+    modules[slot] = Some(ScreenModule {
+        kind: ScreenModuleKind::Inventory,
+        target: Some(target),
+        slots,
+        ..ScreenModule::default()
+    });
+    Ok(())
+}
+
+/// Slice 62: write an inventory plus module into a screen's slot list
+/// (`InventoryPlusModuleItem`: the same `InventoryScreenModule` with the plus
+/// flag, which makes it always active and five times as expensive). A slot
+/// outside the eleven changes nothing. Answers the refusal text, or `Ok(())`
+/// with the module stored.
+pub fn screen_set_inventoryplus(
+    modules: &mut [Option<ScreenModule>],
+    slot: usize,
+    target: [i32; 3],
+    slots: [i32; 4],
+) -> Result<(), String> {
+    if slot >= SCREEN_MODULE_SLOTS || slot >= modules.len() {
+        return Err(format!(
+            "slot {slot} is outside the screen's {SCREEN_MODULE_SLOTS} module slots"
+        ));
+    }
+    modules[slot] = Some(ScreenModule {
+        kind: ScreenModuleKind::Inventory,
+        target: Some(target),
+        slots,
+        plus: true,
+        ..ScreenModule::default()
+    });
+    Ok(())
+}
+
+/// Slice 57: `MachineInformationScreenModule.validate`'s active rule, the
+/// same dimension + 64-blocks-per-axis rule as the counter's, the energy's,
+/// the fluid's and the inventory's.
+pub fn machineinfo_module_active(screen_pos: [i32; 3], target: [i32; 3]) -> bool {
+    within_64_blocks(screen_pos, target)
+}
+
+/// Slice 57: a machine's charge progress in percent, the readout's derived
+/// display of the energy the pin's `ENERGY` capability answers (0 for a
+/// buffer of no capacity, where upstream's machine info has no percentage).
+pub fn machineinfo_progress(amount: u32, max: u32) -> u32 {
+    if max == 0 {
+        0
+    } else {
+        u32::try_from(u64::from(amount) * 100 / u64::from(max)).unwrap_or(u32::MAX)
+    }
+}
+
+/// Slice 57: the string one machine information tag displays
+/// (`MachineInformationScreenModule.getData`): the target's data for a tag
+/// inside its count, upstream's exact `[BAD TAG]` for one outside. This
+/// port's machine surface is the pin's `ENERGY` block capability, so the
+/// tags are 0 = stored energy, 1 = buffer capacity, 2 = charge progress.
+pub fn machineinfo_value(tag: i32, amount: u32, max: u32) -> String {
+    match tag {
+        0 => amount.to_string(),
+        1 => max.to_string(),
+        2 => machineinfo_progress(amount, max).to_string(),
+        _ => "[BAD TAG]".to_owned(),
+    }
+}
+
+/// Slice 57: write a machine information module into a screen's slot list
+/// (`MachineInformationScreenModule`: the referenced machine position, the
+/// selected tag and the label line). A slot outside the eleven changes
+/// nothing. Answers the refusal text, or `Ok(())` with the module stored.
+pub fn screen_set_machineinfo(
+    modules: &mut [Option<ScreenModule>],
+    slot: usize,
+    target: [i32; 3],
+    line: &str,
+    tag: i32,
+) -> Result<(), String> {
+    if slot >= SCREEN_MODULE_SLOTS || slot >= modules.len() {
+        return Err(format!(
+            "slot {slot} is outside the screen's {SCREEN_MODULE_SLOTS} module slots"
+        ));
+    }
+    modules[slot] = Some(ScreenModule {
+        kind: ScreenModuleKind::MachineInfo,
+        line: line.to_owned(),
+        target: Some(target),
+        tag,
+        ..ScreenModule::default()
+    });
+    Ok(())
+}
+
+/// Slice 58: write a button module into a screen's slot list
+/// (`ButtonScreenModule`: the redstone channel it writes, its toggle mode and
+/// the label line; it has no target position and its `validate` is always
+/// active). Channel -1 is upstream's unlinked module, whose click only prints
+/// "Module is not linked to redstone channel!", so this port's click-command
+/// refuses it and changes nothing. A slot outside the eleven changes nothing
+/// too. A rewrite of the same channel + toggle keeps the mouse-down state, so
+/// one command can be the press and the next its release. Answers the refusal
+/// text, or `Ok(())` with the module stored.
+pub fn screen_set_button(
+    modules: &mut [Option<ScreenModule>],
+    slot: usize,
+    channel: i32,
+    toggle: bool,
+    line: &str,
+) -> Result<(), String> {
+    if slot >= SCREEN_MODULE_SLOTS || slot >= modules.len() {
+        return Err(format!(
+            "slot {slot} is outside the screen's {SCREEN_MODULE_SLOTS} module slots"
+        ));
+    }
+    if channel == REDSTONE_CHANNEL_UNSET {
+        return Err("Module is not linked to redstone channel!".to_owned());
+    }
+    // The GUI's module is rewritten on every press; a press of the same
+    // channel + mode must not lose the pending release.
+    let held = modules[slot].as_ref().is_some_and(|module| {
+        module.kind == ScreenModuleKind::Button
+            && module.channel == channel
+            && module.toggle == toggle
+            && module.held
+    });
+    modules[slot] = Some(ScreenModule {
+        kind: ScreenModuleKind::Button,
+        line: line.to_owned(),
+        channel,
+        toggle,
+        held,
+        ..ScreenModule::default()
+    });
+    Ok(())
+}
+
+/// Slice 58: one button click (`ButtonScreenModule.mouseClick`): a toggle
+/// flips the channel between 15 and 0 (upstream's `getValue() == 0 ? 15 : 0`),
+/// a non-toggle press sets 15 and the release that follows clears it to 0.
+/// Channel -1 is refused with upstream's own message and writes nothing.
+/// Answers the value written.
+pub fn button_press(
+    channels: &mut RedstoneChannels,
+    module: &mut ScreenModule,
+) -> Result<i32, String> {
+    if module.channel == REDSTONE_CHANNEL_UNSET {
+        return Err("Module is not linked to redstone channel!".to_owned());
+    }
+    let value = if module.toggle {
+        let next = if channels.value(module.channel).unwrap_or(0) == 0 {
+            MAX_SIGNAL
+        } else {
+            0
+        };
+        channels.set_value(module.channel, next);
+        next
+    } else if module.held {
+        module.held = false;
+        channels.set_value(module.channel, 0);
+        0
+    } else {
+        module.held = true;
+        channels.set_value(module.channel, MAX_SIGNAL);
+        MAX_SIGNAL
+    };
+    Ok(value)
+}
+
+/// Slice 58: the button module's display state (`ButtonScreenModule.getData`):
+/// a toggle shows whether its channel is on (value > 0); every other mode has
+/// no server data (`None`, upstream's null).
+pub fn button_module_state(channels: &RedstoneChannels, module: &ScreenModule) -> Option<bool> {
+    (module.channel != REDSTONE_CHANNEL_UNSET && module.toggle)
+        .then(|| channels.value(module.channel).unwrap_or(0) > 0)
+}
+
+/// The controller's 20-tick pass (`tickServer`): in link order, a screen whose
+/// pass cost fits the remaining energy is powered and deducted; one whose cost
+/// exceeds what is left is unpowered and draws nothing. Answers the energy
+/// left and each screen's powered flag.
+pub fn controller_pass(energy: i32, costs: &[i32]) -> (i32, Vec<bool>) {
+    let mut remaining = energy.max(0);
+    let mut powered = Vec::with_capacity(costs.len());
+    for cost in costs {
+        let cost = (*cost).max(0);
+        if cost > remaining {
+            powered.push(false);
+        } else {
+            remaining -= cost;
+            powered.push(true);
+        }
+    }
+    (remaining, powered)
+}
+
+/// Whether `dest` is inside the controller's scan cube (`scan()` radius 32
+/// per axis, before any infusing bonus this port does not carry).
+pub fn controller_reach(pos: [i32; 3], dest: [i32; 3]) -> bool {
+    (0..3).all(|axis| (dest[axis] - pos[axis]).abs() <= 32)
+}
+
+/// Slice 49: one forwarded hitblock attack (`ScreenHitBlock.doAttack:60-79`,
+/// `getScreenBlockPos:103-114`): the hitblock's stored offset resolves the
+/// screen it forwards to; anything that is not a screen — including an
+/// unlinked hitblock, whose zero offset targets itself — forwards nothing.
+/// The forwarded record carries the resolved screen position and the hit
+/// face; the fractional location upstream forwards has no pin surface
+/// (recorded in the slice-49 gate).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HitForward {
+    pub screen: [i32; 3],
+    pub face: [i32; 3],
+}
+
+pub fn hit_forward(
+    pos: [i32; 3],
+    offset: [i32; 3],
+    face: [i32; 3],
+    target_is_screen: bool,
+) -> Option<HitForward> {
+    if !target_is_screen {
+        return None;
+    }
+    Some(HitForward {
+        screen: [pos[0] + offset[0], pos[1] + offset[1], pos[2] + offset[2]],
+        face,
+    })
+}
+
+/// Slice 50/51/72/76: the line a tablet shows for its referenced screen - the
+/// first module in slot order that renders a line, as the screen GUI prints
+/// them. A text module renders its stored line; a redstone module renders its
+/// channel's value from the world table (the client's exact number in analog
+/// mode, else its yes/no text) or, in block-monitor mode (channel -1), the
+/// level signal the caller resolved for its slot (`monitor_signals`, the
+/// screen readout's own resolved redstones). The other module kinds, and a
+/// block-monitor module whose signal could not be read, are skipped. `None`
+/// when the screen renders no line this way.
+pub fn tablet_line(
+    modules: &[Option<ScreenModule>],
+    channels: &RedstoneChannels,
+    monitor_signals: &[(usize, i32)],
+) -> Option<String> {
+    modules.iter().enumerate().find_map(|(slot, module)| {
+        let module = module.as_ref()?;
+        match module.kind {
+            ScreenModuleKind::Text => Some(module.line.clone()),
+            ScreenModuleKind::Redstone => {
+                if module.channel == CHANNEL_UNSET {
+                    let (_, signal) = monitor_signals
+                        .iter()
+                        .find(|(signal_slot, _)| *signal_slot == slot)?;
+                    Some(redstone_module_text(*signal, module.analog))
+                } else {
+                    let value = channels.value(module.channel).unwrap_or(0);
+                    Some(redstone_module_text(value, module.analog))
+                }
+            }
+            _ => None,
+        }
+    })
+}
+
+/// Slice 50: the screen reference a tablet/link item carries
+/// (`ModuleTools.setPositionInModule`: a dimension id and a block pos).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TabletLink {
+    pub dimension: String,
+    pub pos: [i32; 3],
+}
+
 pub fn syringe_matches_recipe(data: &SyringeData, mob: &str) -> bool {
     data.mob.as_deref() == Some(mob) && syringe_percent(data.level) >= 100
 }
@@ -1197,6 +2226,34 @@ pub fn probe_click(
     data.destination = Some(destination.clone());
     data.status = Some(status);
     true
+}
+
+/// Slice 45: the probe's force-teleport (`PorterTools.forceTeleport:43-59`).
+/// Upstream fires only while a probe is in either hand (the glue resolves
+/// that before calling) and has no readiness gate — its GUI list holds only
+/// valid destinations. This port's snapshot can carry a warn readiness
+/// (the receiver drained after probing), which no upstream list entry can,
+/// so only an `Ok` snapshot fires; anything else is inert. The arrival is
+/// upstream's exact offset: `x+.5, y+1, z+.5` across dimensions, `y+1.5`
+/// within one dimension. Answers the destination dimension and target.
+pub fn force_teleport(data: &ProbeData, current_dimension: &str) -> Option<(String, [f64; 3])> {
+    let destination = data.destination.as_ref()?;
+    if data.status != Some(AnalyzerStatus::Ok) {
+        return None;
+    }
+    let lift = if destination.dimension == current_dimension {
+        1.5
+    } else {
+        1.0
+    };
+    Some((
+        destination.dimension.clone(),
+        [
+            f64::from(destination.pos[0]) + 0.5,
+            f64::from(destination.pos[1]) + lift,
+            f64::from(destination.pos[2]) + 0.5,
+        ],
+    ))
 }
 
 // Slice 10: the destination analyzer. Upstream's analyzer block is passive — it has no block
@@ -2080,6 +3137,107 @@ pub fn receiver_output(channel: i32, value: Option<i32>, analog: bool) -> i32 {
     }
 }
 
+/// `RedstoneInformationData`: the channel set the redstone information item carries.
+/// Upstream stores a `Set<Integer>`; this keeps it sorted so the saved list and the readout
+/// are deterministic.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InformationData {
+    /// The channels the item knows, ascending.
+    pub channels: BTreeSet<i32>,
+}
+
+impl InformationData {
+    /// `RedstoneInformationData.hasChannel`.
+    #[must_use]
+    pub fn has_channel(&self, channel: i32) -> bool {
+        self.channels.contains(&channel)
+    }
+
+    /// `RedstoneInformationData.addChannel`: `false` when the channel was already there
+    /// (upstream's "was already added" answer).
+    pub fn add_channel(&mut self, channel: i32) -> bool {
+        self.channels.insert(channel)
+    }
+
+    /// `RedstoneInformationData.removeChannel`.
+    pub fn remove_channel(&mut self, channel: i32) {
+        self.channels.remove(&channel);
+    }
+}
+
+/// Which held item a channel-block click carries (`RedstoneChannelBlock.isRedstoneChannelItem`,
+/// narrowed to the arms this port implements).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChannelItemKind {
+    /// `RedstoneInformationItem`: the click records the block's channel on the item.
+    Information,
+    /// The `redstone_receiver`/`redstone_transmitter` block item: the click moves the channel
+    /// between the block and the item (`ITEM_REDSTONECHANNEL_DATA`).
+    ChannelBlock,
+    /// Slice 64: `ButtonModuleItem`: the same both-ways move, but its channel lives in the
+    /// button module's own `MODULE_BUTTON_DATA` (`ButtonScreenModule { channel, toggle, line }`).
+    Button,
+    /// Anything else: upstream falls through to the block's own use.
+    Other,
+}
+
+/// What one right-click on a channel block does (`RedstoneChannelBlock.useItemOn:66-127`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChannelClick {
+    /// Not a channel item: nothing is written.
+    Ignored,
+    /// The information item gained the block's channel.
+    InfoAdded(i32),
+    /// The information item already knew the block's channel.
+    InfoAlready(i32),
+    /// The block has no channel yet (`getChannel(false) == -1`).
+    InfoNoChannel,
+    /// Copy the block's channel onto the held item; `-1` asks for a fresh table id
+    /// (`getChannel(true)` allocates one and stores it on the block too).
+    CopyToItem(i32),
+    /// Set the block's channel from the held item; `-1` asks for a fresh table id.
+    SetBlock(i32),
+}
+
+/// `RedstoneChannelBlock.useItemOn`'s decision, pure: the held item kind, sneaking or not,
+/// the block's channel, the item's channel and the information set. The glue allocates from
+/// the world table when the answer carries `-1`, writes the components and prints upstream's
+/// message.
+#[must_use]
+pub fn channel_click(
+    kind: ChannelItemKind,
+    sneaking: bool,
+    block_channel: i32,
+    item_channel: i32,
+    information: &InformationData,
+) -> ChannelClick {
+    match kind {
+        ChannelItemKind::Other => ChannelClick::Ignored,
+        ChannelItemKind::Information => {
+            if block_channel == CHANNEL_UNSET {
+                ChannelClick::InfoNoChannel
+            } else if information.has_channel(block_channel) {
+                ChannelClick::InfoAlready(block_channel)
+            } else {
+                ChannelClick::InfoAdded(block_channel)
+            }
+        }
+        // A plain click copies the block's channel to the item (allocating one when the
+        // block has none); a sneaking click sets the block's channel from the item
+        // (allocating one when the item has none). The button module is the same arm:
+        // `RedstoneChannelBlock.useItemOn:88-104` runs `getChannel(true)` on the block
+        // for a plain click and `ButtonModuleItem.getChannel` for a sneaking one, only
+        // the component it writes differs (the glue's choice).
+        ChannelItemKind::ChannelBlock | ChannelItemKind::Button => {
+            if sneaking {
+                ChannelClick::SetBlock(item_channel)
+            } else {
+                ChannelClick::CopyToItem(block_channel)
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The wire (slice 19) — `WireTileEntity.getRedstoneOutput` / `checkRedstone`
 // ---------------------------------------------------------------------------
@@ -2681,6 +3839,276 @@ pub fn environmental_effects(modules: &[&str]) -> Vec<(&'static str, i32)> {
     effects
 }
 
+/// Slice 71: `EnvironmentalData.players` is a `Set<String>` of player names, edited by the
+/// GUI's list (`env.addPlayer`/`env.delPlayer`, saved whole by `env.getPlayers`) and read by
+/// `isPlayerAffected`. The port keeps it as one comma-joined string in the block entity's
+/// saved compound; this normalises it (entries trimmed, empty ones dropped, duplicates
+/// collapsed, sorted) so the saved text and the readout are deterministic.
+#[must_use]
+pub fn environmental_players(text: &str) -> String {
+    let mut names: Vec<&str> = text
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    names.join(",")
+}
+
+/// Slice 71: whether `player` is in the `EnvironmentalData.players` set, i.e.
+/// `isPlayerAffected`'s `data.players().contains(player.getName().getString())`.
+#[must_use]
+pub fn environmental_listed(names: &str, player: &str) -> bool {
+    names.split(',').any(|entry| entry.trim() == player)
+}
+
+/// Slice 71: the list after `/environmental-set`'s optional players argument. Absent keeps
+/// the saved list (the GUI's other fields never touch it), `-` clears it, and any other text
+/// replaces it with the normalised set.
+#[must_use]
+pub fn environmental_players_update(current: &str, argument: Option<&str>) -> String {
+    match argument {
+        None => current.to_owned(),
+        Some("-") => String::new(),
+        Some(text) => environmental_players(text),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Slice 68: the dialing family -- `TeleportDestinations`, `DialingDeviceTileEntity`,
+// `SimpleDialerTileEntity`
+// ---------------------------------------------------------------------------
+
+/// `TeleportConfiguration.DIALER_MAXENERGY`: the dialing device's buffer.
+pub const DIALER_CAPACITY: i32 = 50_000;
+/// `TeleportConfiguration.DIALER_RECEIVEPERTICK`: the most a fill call may add.
+pub const DIALER_RECEIVE: i32 = 100;
+/// `TeleportConfiguration.rfPerDial`: what one dial costs the dialing device.
+pub const RF_PER_DIAL: i32 = 1_000;
+/// `TeleportConfiguration.rfPerCheck`: what one receiver status check costs it.
+pub const RF_PER_CHECK: i32 = 5_000;
+/// `TeleportConfiguration.horizontalDialerRange`: the box the dialing device scans for
+/// transmitters (10 blocks each way).
+pub const DIALER_H_RANGE: i32 = 10;
+/// `TeleportConfiguration.verticalDialerRange`: the same box vertically (5 blocks).
+pub const DIALER_V_RANGE: i32 = 5;
+
+/// `DialingDeviceTileEntity.DIAL_OK`: every step of a dial succeeded.
+pub const DIAL_OK: i32 = 0;
+/// The receiver's beam is blocked (`DialingDeviceTileEntity.DIAL_RECEIVER_BLOCKED_MASK`).
+pub const DIAL_RECEIVER_BLOCKED: i32 = 0x1;
+/// The transmitter's beam is blocked (`DIAL_TRANSMITTER_BLOCKED_MASK`).
+pub const DIAL_TRANSMITTER_BLOCKED: i32 = 0x2;
+/// The destination coordinate is not a registered, loaded receiver (`DIAL_INVALID_DESTINATION_MASK`).
+pub const DIAL_INVALID_DESTINATION: i32 = 0x4;
+/// The dialing device has less than [`RF_PER_DIAL`] (`DIAL_DIALER_POWER_LOW_MASK`).
+pub const DIAL_DIALER_POWER_LOW: i32 = 0x8;
+/// The receiving machine has less than [`RECEIVER_MIN_RF`] (`DIAL_RECEIVER_POWER_LOW_MASK`).
+pub const DIAL_RECEIVER_POWER_LOW: i32 = 0x10;
+/// The player has no access to the transmitter (`DIAL_TRANSMITTER_NOACCESS`).
+pub const DIAL_TRANSMITTER_NOACCESS: i32 = 0x20;
+/// The player has no access to the receiver (`DIAL_RECEIVER_NOACCESS`).
+pub const DIAL_RECEIVER_NOACCESS: i32 = 0x40;
+/// The dial was interrupted (a dial with no coordinate clears the transmitter: `DIAL_INTERRUPTED`).
+pub const DIAL_INTERRUPTED: i32 = 0x80;
+/// The transmitter's dimension is not a loaded level (`DIAL_INVALID_SOURCE_MASK`).
+pub const DIAL_INVALID_SOURCE: i32 = 0x100;
+/// The destination dimension is short of power (`DIAL_DIMENSION_POWER_LOW_MASK`).
+pub const DIAL_DIMENSION_POWER_LOW: i32 = 0x200;
+/// No transmitter stands at the named coordinate (`DIAL_INVALID_TRANSMITTER`).
+pub const DIAL_INVALID_TRANSMITTER: i32 = 0x400;
+
+/// The message a dial's answer bitmask stands for: `GuiDialingDevice`'s status lines,
+/// one name per bit the slice can produce.
+#[must_use]
+pub fn dial_status_text(mask: i32) -> &'static str {
+    match mask {
+        DIAL_OK => "ok",
+        DIAL_INVALID_DESTINATION => "invalid destination",
+        DIAL_DIALER_POWER_LOW => "dialer power low",
+        DIAL_INVALID_TRANSMITTER => "no transmitter",
+        DIAL_INVALID_SOURCE => "invalid source dimension",
+        DIAL_INTERRUPTED => "interrupted",
+        DIAL_RECEIVER_BLOCKED => "receiver blocked",
+        DIAL_TRANSMITTER_BLOCKED => "transmitter blocked",
+        DIAL_RECEIVER_POWER_LOW => "receiver power low",
+        _ => "failed",
+    }
+}
+
+// Slice 69: the dialing device's receiver check (`DialingDeviceTileEntity.checkStatus`).
+
+/// `MatterReceiverTileEntity.checkStatus()` as a mask: the two blocks above it must be clear
+/// first ([`DIAL_RECEIVER_BLOCKED`]), then its buffer must hold [`RECEIVER_MIN_RF`]
+/// ([`DIAL_RECEIVER_POWER_LOW`]); otherwise [`DIAL_OK`].
+#[must_use]
+pub fn receiver_status_mask(clear_above: bool, energy: i32) -> i32 {
+    if !clear_above {
+        DIAL_RECEIVER_BLOCKED
+    } else if energy < RECEIVER_MIN_RF {
+        DIAL_RECEIVER_POWER_LOW
+    } else {
+        DIAL_OK
+    }
+}
+
+/// The dialing device's half of a check (`DialingDeviceTileEntity.checkStatus`): one check
+/// costs [`RF_PER_CHECK`] (the infusing discount is not carried), so `Some(left)` when the
+/// buffer covers it and `None` when it is short (the answer is then [`DIAL_DIALER_POWER_LOW`]).
+#[must_use]
+pub fn charge_check(energy: i32) -> Option<i32> {
+    (energy >= RF_PER_CHECK).then_some(energy - RF_PER_CHECK)
+}
+
+/// `TeleportDestinations` (the save's `TPDestinations` world data): every matter receiver
+/// the game knows, by the integer id the dialing device and the simple dialer name it.
+///
+/// Upstream keeps three maps (coordinate to destination, id to coordinate, coordinate to
+/// id) plus `lastId`; here one id-ordered map holds the pair and `last_id` survives a
+/// removal, as upstream's does. A destination's name, private access and allowed players
+/// are GUI-only fields and are not carried.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DestinationTable {
+    destinations: BTreeMap<i32, Destination>,
+    last_id: i32,
+}
+
+impl DestinationTable {
+    /// The id `destination` is registered under, if any (`getIdForCoordinate`).
+    #[must_use]
+    pub fn id_for(&self, destination: &Destination) -> Option<i32> {
+        self.destinations
+            .iter()
+            .find(|(_, known)| *known == destination)
+            .map(|(id, _)| *id)
+    }
+
+    /// The destination an id names (`getCoordinateForId`).
+    #[must_use]
+    pub fn coordinate_for(&self, id: i32) -> Option<&Destination> {
+        self.destinations.get(&id)
+    }
+
+    /// Register `destination` under `id` (`assignId`, the receiver's saved id after a move).
+    pub fn assign(&mut self, destination: &Destination, id: i32) {
+        self.destinations.insert(id, destination.clone());
+        self.last_id = self.last_id.max(id);
+    }
+
+    /// Register `destination`, keeping its id or taking the next one (`getNewId`).
+    pub fn new_id(&mut self, destination: &Destination) -> i32 {
+        if let Some(id) = self.id_for(destination) {
+            return id;
+        }
+        self.last_id += 1;
+        self.destinations.insert(self.last_id, destination.clone());
+        self.last_id
+    }
+
+    /// Forget `destination` and answer the id it held (`removeDestination`).
+    pub fn remove(&mut self, destination: &Destination) -> Option<i32> {
+        let id = self.id_for(destination)?;
+        self.destinations.remove(&id);
+        Some(id)
+    }
+
+    /// How many receivers are registered.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.destinations.len()
+    }
+
+    /// Whether no receiver is registered.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.destinations.is_empty()
+    }
+
+    /// The table in id order.
+    pub fn entries(&self) -> impl Iterator<Item = (i32, &Destination)> {
+        self.destinations
+            .iter()
+            .map(|(id, destination)| (*id, destination))
+    }
+
+    /// Read the saved table: a `lastId` line, then one `id<TAB>dimension<TAB>x<TAB>y<TAB>z`
+    /// line per destination. A malformed line is skipped, as a missing id is in upstream's
+    /// NBT decode, and a missing file is an empty table.
+    #[must_use]
+    pub fn parse(text: &str) -> Self {
+        let mut table = Self::default();
+        for line in text.lines() {
+            let line = line.trim_end();
+            if let Some(rest) = line.strip_prefix("lastId\t") {
+                table.last_id = rest.parse().unwrap_or(0);
+                continue;
+            }
+            let fields: Vec<&str> = line.split('\t').collect();
+            let [id, dimension, x, y, z] = fields.as_slice() else {
+                continue;
+            };
+            let (Ok(id), Ok(x), Ok(y), Ok(z)) = (
+                id.parse::<i32>(),
+                x.parse::<i32>(),
+                y.parse::<i32>(),
+                z.parse::<i32>(),
+            ) else {
+                continue;
+            };
+            table.destinations.insert(
+                id,
+                Destination {
+                    dimension: (*dimension).to_owned(),
+                    pos: [x, y, z],
+                },
+            );
+            table.last_id = table.last_id.max(id);
+        }
+        table
+    }
+
+    /// The saved form [`Self::parse`] reads back.
+    #[must_use]
+    pub fn format(&self) -> String {
+        let mut out = format!("lastId\t{}\n", self.last_id);
+        for (id, destination) in &self.destinations {
+            out.push_str(&format!(
+                "{id}\t{}\t{}\t{}\t{}\n",
+                destination.dimension, destination.pos[0], destination.pos[1], destination.pos[2]
+            ));
+        }
+        out
+    }
+}
+
+/// What a matter receiver's tick does to the table (`MatterReceiverTileEntity.tickServer`):
+/// when the saved id does not map to this receiver's own coordinate, register it (keeping a
+/// valid saved id, taking the next one otherwise) and answer the id to save. `None` means
+/// the receiver is already registered and the tick writes nothing.
+pub fn receiver_registration(
+    table: &mut DestinationTable,
+    destination: &Destination,
+    stored_id: i32,
+) -> Option<i32> {
+    if table.coordinate_for(stored_id) == Some(destination) {
+        return None;
+    }
+    if stored_id >= 0 {
+        table.assign(destination, stored_id);
+        Some(stored_id)
+    } else {
+        Some(table.new_id(destination))
+    }
+}
+
+/// `SimpleDialerTileEntity.update()`: a redstone change dials only on a rising edge. The
+/// falling edge records the new level and dials nothing.
+#[must_use]
+pub fn simple_dialer_rising(prev_in: bool, powered: bool) -> bool {
+    powered && !prev_in
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2866,6 +4294,92 @@ mod tests {
         );
         assert_eq!(
             bucket_click("rftoolsutility:tank", &Tank::new()),
+            Click::NotYours
+        );
+    }
+
+    #[test]
+    fn a_water_filter_refuses_lava_and_admits_water() {
+        let tank = Tank::new();
+        assert_eq!(
+            bucket_click_filtered(
+                "minecraft:lava_bucket",
+                &tank,
+                Some("minecraft:water_bucket")
+            ),
+            Click::Refused,
+            "the filter locks the tank to water"
+        );
+        assert_eq!(
+            bucket_click_filtered(
+                "minecraft:water_bucket",
+                &tank,
+                Some("minecraft:water_bucket")
+            ),
+            Click::Fill {
+                fluid: "minecraft:water",
+                result: "minecraft:bucket"
+            }
+        );
+    }
+
+    #[test]
+    fn a_cleared_filter_admits_lava() {
+        let tank = Tank::new();
+        let lava = Click::Fill {
+            fluid: "minecraft:lava",
+            result: "minecraft:bucket",
+        };
+        assert_eq!(
+            bucket_click_filtered("minecraft:lava_bucket", &tank, None),
+            lava
+        );
+        assert_eq!(
+            bucket_click_filtered("minecraft:lava_bucket", &tank, Some("minecraft:bucket")),
+            lava,
+            "an empty bucket in the filter locks nothing"
+        );
+    }
+
+    #[test]
+    fn a_filter_never_blocks_draining() {
+        let tank = tank("minecraft:water", BUCKET);
+        assert_eq!(
+            bucket_click_filtered("minecraft:bucket", &tank, Some("minecraft:lava_bucket")),
+            Click::Drain {
+                result: "minecraft:water_bucket"
+            },
+            "isFluidValid gates a fill, not a drain"
+        );
+    }
+
+    #[test]
+    fn the_filter_slot_takes_only_fluid_containers() {
+        assert!(holds_filter_item("minecraft:water_bucket"));
+        assert!(holds_filter_item("minecraft:lava_bucket"));
+        assert!(holds_filter_item("minecraft:bucket"));
+        assert!(!holds_filter_item("minecraft:stone"));
+        assert!(!holds_filter_item("minecraft:diamond"));
+    }
+
+    #[test]
+    fn an_unreadable_filter_locks_the_tank() {
+        let tank = Tank::new();
+        assert_eq!(
+            bucket_click_filtered("minecraft:water_bucket", &tank, Some("minecraft:stone")),
+            Click::Refused,
+            "a filter the runtime cannot read locks rather than admits everything"
+        );
+    }
+
+    #[test]
+    fn a_non_container_is_not_the_tanks_click_whatever_the_filter() {
+        assert_eq!(
+            bucket_click_filtered(
+                "minecraft:stone",
+                &Tank::new(),
+                Some("minecraft:water_bucket")
+            ),
             Click::NotYours
         );
     }
@@ -4067,6 +5581,1301 @@ mod tests {
         }));
     }
 
+    // Slice 46: the syringe module recipe's grid match (regeneration pattern
+    // fSf/fPf/fff over golden apples, the template centre, syringe at index 1).
+
+    fn regeneration_cells() -> Vec<Option<String>> {
+        let apple = || Some("minecraft:golden_apple".to_owned());
+        vec![
+            apple(),
+            Some("rftoolsutility:syringe".to_owned()),
+            apple(),
+            apple(),
+            Some("rftoolsutility:module_template".to_owned()),
+            apple(),
+            apple(),
+            apple(),
+            apple(),
+        ]
+    }
+
+    fn regeneration_grid() -> Vec<Option<&'static str>> {
+        let apple = Some("minecraft:golden_apple");
+        vec![
+            apple,
+            Some("rftoolsutility:syringe"),
+            apple,
+            apple,
+            Some("rftoolsutility:module_template"),
+            apple,
+            apple,
+            apple,
+            apple,
+        ]
+    }
+
+    fn witch_syringe(level: i32) -> SyringeData {
+        SyringeData {
+            mob: Some("minecraft:witch".to_owned()),
+            level,
+        }
+    }
+
+    #[test]
+    fn a_full_witch_syringe_matches_the_regeneration_grid() {
+        assert!(syringe_recipe_matches(
+            &regeneration_cells(),
+            1,
+            "minecraft:witch",
+            &regeneration_grid(),
+            Some(&witch_syringe(MAX_MOB_INJECTIONS)),
+        ));
+    }
+
+    #[test]
+    fn a_below_full_syringe_never_matches_a_module_grid() {
+        assert!(!syringe_recipe_matches(
+            &regeneration_cells(),
+            1,
+            "minecraft:witch",
+            &regeneration_grid(),
+            Some(&witch_syringe(9)),
+        ));
+        assert!(!syringe_recipe_matches(
+            &regeneration_cells(),
+            1,
+            "minecraft:witch",
+            &regeneration_grid(),
+            Some(&witch_syringe(0)),
+        ));
+    }
+
+    #[test]
+    fn a_wrong_mob_or_missing_syringe_never_matches_a_module_grid() {
+        let cow = SyringeData {
+            mob: Some("minecraft:cow".to_owned()),
+            level: MAX_MOB_INJECTIONS,
+        };
+        assert!(!syringe_recipe_matches(
+            &regeneration_cells(),
+            1,
+            "minecraft:witch",
+            &regeneration_grid(),
+            Some(&cow),
+        ));
+        assert!(!syringe_recipe_matches(
+            &regeneration_cells(),
+            1,
+            "minecraft:witch",
+            &regeneration_grid(),
+            None,
+        ));
+    }
+
+    #[test]
+    fn a_wrong_cell_item_never_matches_a_module_grid() {
+        let mut grid = regeneration_grid();
+        grid[4] = Some("minecraft:apple");
+        assert!(!syringe_recipe_matches(
+            &regeneration_cells(),
+            1,
+            "minecraft:witch",
+            &grid,
+            Some(&witch_syringe(MAX_MOB_INJECTIONS)),
+        ));
+        let mut grid = regeneration_grid();
+        grid[1] = Some("rftoolsutility:module_template");
+        assert!(!syringe_recipe_matches(
+            &regeneration_cells(),
+            1,
+            "minecraft:witch",
+            &grid,
+            Some(&witch_syringe(MAX_MOB_INJECTIONS)),
+        ));
+    }
+
+    // Slice 47: the screen's text module slots.
+
+    fn blank_screen() -> Vec<Option<ScreenModule>> {
+        vec![None; SCREEN_MODULE_SLOTS]
+    }
+
+    #[test]
+    fn a_text_module_writes_its_line_into_a_screen_slot() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_module(&mut modules, 0, "text", "Hello screen"),
+            Ok(())
+        );
+        assert_eq!(
+            modules[0],
+            Some(ScreenModule {
+                line: "Hello screen".to_owned(),
+                ..ScreenModule::default()
+            })
+        );
+        assert_eq!(modules[1], None);
+    }
+
+    #[test]
+    fn an_unknown_screen_module_is_refused_and_changes_nothing() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_module(&mut modules, 0, "counter", "12:00"),
+            Err("unknown module counter".to_owned())
+        );
+        assert_eq!(modules, blank_screen());
+    }
+
+    #[test]
+    fn a_slot_past_the_eleven_is_refused_and_changes_nothing() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_module(&mut modules, SCREEN_MODULE_SLOTS, "text", "Hello"),
+            Err("slot 11 is outside the screen's 11 module slots".to_owned())
+        );
+        assert_eq!(modules, blank_screen());
+    }
+
+    #[test]
+    fn rewriting_a_slot_replaces_its_line() {
+        let mut modules = blank_screen();
+        assert_eq!(screen_set_module(&mut modules, 3, "text", "First"), Ok(()));
+        assert_eq!(screen_set_module(&mut modules, 3, "text", "Second"), Ok(()));
+        assert_eq!(
+            modules[3].as_ref().map(|module| module.line.as_str()),
+            Some("Second")
+        );
+    }
+
+    // Slice 48: the screen controller's 20-tick power pass.
+
+    #[test]
+    fn a_text_screen_costs_nothing_and_is_powered_at_any_charge() {
+        let modules = vec![Some(ScreenModule {
+            line: "Hello".to_owned(),
+            ..ScreenModule::default()
+        })];
+        assert_eq!(screen_pass_cost(&modules), 0);
+        assert_eq!(
+            controller_pass(5_000, &[screen_pass_cost(&modules)]),
+            (5_000, vec![true])
+        );
+        assert_eq!(controller_pass(0, &[0]), (0, vec![true]));
+    }
+
+    #[test]
+    fn a_screen_whose_cost_exceeds_the_remaining_energy_is_unpowered() {
+        assert_eq!(controller_pass(100, &[180]), (100, vec![false]));
+    }
+
+    #[test]
+    fn the_pass_powers_in_link_order_until_the_energy_runs_out() {
+        assert_eq!(controller_pass(250, &[180, 180]), (70, vec![true, false]));
+        assert_eq!(controller_pass(600, &[]), (600, vec![]));
+    }
+
+    #[test]
+    fn the_controller_links_only_inside_its_scan_cube() {
+        assert!(controller_reach([0, 64, 0], [32, 96, -32]));
+        assert!(!controller_reach([0, 64, 0], [33, 64, 0]));
+        assert!(!controller_reach([0, 64, 0], [0, 31, 0]));
+    }
+
+    // Slice 49: hitblock attack forwarding.
+
+    #[test]
+    fn a_linked_hitblock_forwards_to_its_screen_with_the_hit_face() {
+        assert_eq!(
+            hit_forward([203, 101, 18], [0, 0, -2], [-1, 0, 0], true),
+            Some(HitForward {
+                screen: [203, 101, 16],
+                face: [-1, 0, 0],
+            })
+        );
+        assert_eq!(
+            hit_forward([200, 64, 200], [2, -1, -3], [0, 1, 0], true),
+            Some(HitForward {
+                screen: [202, 63, 197],
+                face: [0, 1, 0],
+            })
+        );
+    }
+
+    #[test]
+    fn an_unlinked_hitblock_forwards_nothing() {
+        assert_eq!(
+            hit_forward([203, 101, 18], [0, 0, 0], [-1, 0, 0], false),
+            None
+        );
+    }
+
+    #[test]
+    fn a_hitblock_pointing_at_a_non_screen_forwards_nothing() {
+        assert_eq!(
+            hit_forward([203, 101, 18], [0, 0, -2], [-1, 0, 0], false),
+            None
+        );
+    }
+
+    // Slice 50: the tablet's first text line.
+
+    /// The tablet line for a screen with no channel values and no resolved
+    /// monitor signals (the text-rule tests).
+    fn tablet_line_text(modules: &[Option<ScreenModule>]) -> Option<String> {
+        tablet_line(modules, &RedstoneChannels::default(), &[])
+    }
+
+    #[test]
+    fn the_tablet_line_is_the_first_text_module_in_slot_order() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_module(&mut modules, 2, "text", "HelloScreen"),
+            Ok(())
+        );
+        assert_eq!(screen_set_module(&mut modules, 5, "text", "Second"), Ok(()));
+        assert_eq!(tablet_line_text(&modules), Some("HelloScreen".to_owned()));
+    }
+
+    #[test]
+    fn a_screen_without_modules_has_no_tablet_line() {
+        assert_eq!(tablet_line_text(&blank_screen()), None);
+    }
+
+    #[test]
+    fn an_empty_text_module_still_reads_as_a_line() {
+        let mut modules = blank_screen();
+        assert_eq!(screen_set_module(&mut modules, 0, "text", ""), Ok(()));
+        assert_eq!(tablet_line_text(&modules), Some(String::new()));
+    }
+
+    // Slice 51: the screen's redstone module (`RedstoneScreenModule`).
+
+    #[test]
+    fn a_redstone_module_is_accepted_into_a_screen_slot() {
+        let mut modules = blank_screen();
+        assert_eq!(screen_set_redstone(&mut modules, 1, 5, false), Ok(()));
+        let module = modules[1].as_ref().expect("the redstone module was stored");
+        assert_eq!(module.kind, ScreenModuleKind::Redstone);
+        assert_eq!(module.channel, 5);
+        assert!(!module.analog);
+        assert_eq!(modules[0], None);
+    }
+
+    #[test]
+    fn a_redstone_module_keeps_its_analog_mode() {
+        let mut modules = blank_screen();
+        assert_eq!(screen_set_redstone(&mut modules, 0, 7, true), Ok(()));
+        let module = modules[0].as_ref().expect("the redstone module was stored");
+        assert_eq!(module.channel, 7);
+        assert!(module.analog);
+    }
+
+    #[test]
+    fn a_redstone_module_costs_four_per_tick() {
+        let mut modules = blank_screen();
+        assert_eq!(screen_set_redstone(&mut modules, 0, 5, false), Ok(()));
+        assert_eq!(screen_pass_cost(&modules), 80);
+        // A text module beside it stays free: the cost is per module kind.
+        assert_eq!(screen_set_module(&mut modules, 1, "text", "Hi"), Ok(()));
+        assert_eq!(screen_pass_cost(&modules), 80);
+    }
+
+    #[test]
+    fn a_redstone_module_refuses_the_block_monitor_mode_and_a_bad_slot() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_redstone(&mut modules, 0, -1, false),
+            Err("channel -1 is the block-monitor mode, not ported".to_owned())
+        );
+        assert_eq!(
+            screen_set_redstone(&mut modules, SCREEN_MODULE_SLOTS, 5, false),
+            Err("slot 11 is outside the screen's 11 module slots".to_owned())
+        );
+        assert_eq!(modules, blank_screen());
+    }
+
+    #[test]
+    fn a_redstone_module_shows_its_value_in_each_mode() {
+        assert_eq!(redstone_module_text(15, false), "on");
+        assert_eq!(redstone_module_text(0, false), "off");
+        assert_eq!(redstone_module_text(9, true), "9");
+        assert_eq!(redstone_module_text(0, true), "0");
+    }
+
+    // Slice 72: the tablet resolves a redstone module on its linked screen.
+
+    #[test]
+    fn a_tablet_line_reads_a_redstone_module_from_its_channel() {
+        let mut modules = blank_screen();
+        assert_eq!(screen_set_redstone(&mut modules, 0, 9, true), Ok(()));
+        let mut channels = RedstoneChannels::default();
+        channels.set_value(9, 7);
+        assert_eq!(
+            tablet_line(&modules, &channels, &[]),
+            Some("7".to_owned()),
+            "an analog module prints the channel's exact value"
+        );
+        channels.set_value(9, 0);
+        assert_eq!(tablet_line(&modules, &channels, &[]), Some("0".to_owned()));
+    }
+
+    #[test]
+    fn a_tablet_line_shows_a_digital_redstone_module_as_on_or_off() {
+        let mut modules = blank_screen();
+        assert_eq!(screen_set_redstone(&mut modules, 0, 9, false), Ok(()));
+        let mut channels = RedstoneChannels::default();
+        channels.set_value(9, 7);
+        assert_eq!(
+            tablet_line(&modules, &channels, &[]),
+            Some("on".to_owned()),
+            "a digital module prints its yes text for a positive value"
+        );
+        channels.set_value(9, 0);
+        assert_eq!(
+            tablet_line(&modules, &channels, &[]),
+            Some("off".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_tablet_line_reads_an_unknown_channel_as_zero() {
+        // The screen readout's rule: an unknown channel is a fresh 0 channel.
+        let mut modules = blank_screen();
+        assert_eq!(screen_set_redstone(&mut modules, 0, 99, true), Ok(()));
+        assert_eq!(tablet_line_text(&modules), Some("0".to_owned()));
+    }
+
+    // Slice 76: the tablet renders a block-monitor module's resolved level signal.
+
+    #[test]
+    fn a_tablet_line_reads_a_block_monitor_from_its_resolved_signal() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_redstone_monitor(&mut modules, 0, [203, 101, 10], ModuleSide::West, true),
+            Ok(())
+        );
+        assert_eq!(
+            tablet_line(&modules, &RedstoneChannels::default(), &[(0, 15)]),
+            Some("15".to_owned()),
+            "an analog monitor prints the resolved signal's exact value"
+        );
+        assert_eq!(
+            tablet_line(&modules, &RedstoneChannels::default(), &[(0, 0)]),
+            Some("0".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_tablet_line_shows_a_block_monitor_as_on_or_off() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_redstone_monitor(&mut modules, 0, [203, 101, 10], ModuleSide::West, false),
+            Ok(())
+        );
+        assert_eq!(
+            tablet_line(&modules, &RedstoneChannels::default(), &[(0, 15)]),
+            Some("on".to_owned()),
+            "a digital monitor prints its yes text for a positive signal"
+        );
+        assert_eq!(
+            tablet_line(&modules, &RedstoneChannels::default(), &[(0, 0)]),
+            Some("off".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_tablet_line_skips_a_block_monitor_without_a_resolved_signal() {
+        // An inactive target, an unloaded one, or a level that is not the one
+        // in place resolves no signal: the module renders no line (upstream's
+        // client would print <invalid> - recorded deviation) and a later text
+        // module wins.
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_redstone_monitor(&mut modules, 0, [203, 101, 10], ModuleSide::West, false),
+            Ok(())
+        );
+        assert_eq!(tablet_line_text(&modules), None);
+        assert_eq!(
+            tablet_line(&modules, &RedstoneChannels::default(), &[(1, 15)]),
+            None,
+            "a signal resolved for another slot does not leak into slot 0"
+        );
+        assert_eq!(screen_set_module(&mut modules, 1, "text", "Hello"), Ok(()));
+        assert_eq!(tablet_line_text(&modules), Some("Hello".to_owned()));
+    }
+
+    // Slice 65: the redstone module's block-monitor mode (`channel == -1`).
+
+    #[test]
+    fn a_redstone_monitor_module_writes_its_target_and_side() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_redstone_monitor(&mut modules, 4, [203, 101, 10], ModuleSide::West, true),
+            Ok(())
+        );
+        let module = modules[4].as_ref().expect("the monitor module was stored");
+        assert_eq!(module.kind, ScreenModuleKind::Redstone);
+        assert_eq!(module.channel, REDSTONE_CHANNEL_UNSET);
+        assert_eq!(module.target, Some([203, 101, 10]));
+        assert_eq!(module.side, ModuleSide::West);
+        assert!(module.analog);
+        assert_eq!(modules[3], None);
+        // Upstream's validate range rule still only needs the target.
+        assert_eq!(
+            screen_set_redstone_monitor(
+                &mut modules,
+                SCREEN_MODULE_SLOTS,
+                [0, 0, 0],
+                ModuleSide::Down,
+                false,
+            ),
+            Err("slot 11 is outside the screen's 11 module slots".to_owned())
+        );
+        assert_eq!(
+            modules[4].as_ref().map(|module| module.side),
+            Some(ModuleSide::West)
+        );
+    }
+
+    #[test]
+    fn a_redstone_monitor_queries_the_block_beside_its_target() {
+        // The monitor reaches the block on its configured side and asks it for
+        // the signal toward the target (upstream `pos.relative(side),
+        // side.getOpposite()`).
+        assert_eq!(
+            redstone_monitor_query([203, 101, 10], ModuleSide::West),
+            ([202, 101, 10], ModuleSide::East)
+        );
+        assert_eq!(
+            redstone_monitor_query([203, 101, 10], ModuleSide::Up),
+            ([203, 102, 10], ModuleSide::Down)
+        );
+        assert_eq!(
+            redstone_monitor_query([203, 101, 10], ModuleSide::North),
+            ([203, 101, 9], ModuleSide::South)
+        );
+        assert_eq!(
+            redstone_monitor_query([203, 101, 10], ModuleSide::Down),
+            ([203, 100, 10], ModuleSide::Up)
+        );
+        assert_eq!(
+            redstone_monitor_query([203, 101, 10], ModuleSide::East),
+            ([204, 101, 10], ModuleSide::West)
+        );
+        assert_eq!(
+            redstone_monitor_query([203, 101, 10], ModuleSide::South),
+            ([203, 101, 11], ModuleSide::North)
+        );
+    }
+
+    #[test]
+    fn a_redstone_monitor_module_is_active_within_64_blocks() {
+        let screen = [203, 101, 16];
+        assert!(redstone_monitor_module_active(screen, [203, 101, 10]));
+        // The bound is inclusive per axis (upstream's dx/dy/dz <= 64).
+        assert!(redstone_monitor_module_active(screen, [203, 101, 16 + 64]));
+        assert!(!redstone_monitor_module_active(screen, [203, 101, 16 + 65]));
+        assert!(!redstone_monitor_module_active(screen, [203 - 65, 101, 16]));
+        assert!(!redstone_monitor_module_active(screen, [203, 101 + 65, 16]));
+    }
+
+    // Slice 52: the screen's clock module (`ClockScreenModule`).
+
+    #[test]
+    fn a_clock_module_writes_its_label_into_a_screen_slot() {
+        let mut modules = blank_screen();
+        assert_eq!(screen_set_module(&mut modules, 4, "clock", "Noon"), Ok(()));
+        let module = modules[4].as_ref().expect("the clock module was stored");
+        assert_eq!(module.kind, ScreenModuleKind::Clock);
+        assert_eq!(module.line, "Noon");
+        assert_eq!(modules[5], None);
+    }
+
+    #[test]
+    fn a_clock_module_reads_the_time_of_day() {
+        assert_eq!(clock_module_time(0), "06:00");
+        assert_eq!(clock_module_time(1_000), "07:00");
+        assert_eq!(clock_module_time(6_000), "12:00");
+        assert_eq!(clock_module_time(13_000), "19:00");
+        assert_eq!(clock_module_time(18_000), "00:00");
+        // The day time counts past 24000: the clock wraps at the day.
+        assert_eq!(clock_module_time(25_000), "07:00");
+        // The minute is the fraction of the hour.
+        assert_eq!(clock_module_time(1_500), "07:30");
+    }
+
+    #[test]
+    fn a_clock_module_renders_its_label_and_time() {
+        assert_eq!(clock_module_text("Noon", 6_000), "Noon 12:00");
+        assert_eq!(clock_module_text("", 6_000), " 12:00");
+    }
+
+    #[test]
+    fn a_clock_module_costs_one_per_tick() {
+        let mut modules = blank_screen();
+        assert_eq!(screen_set_module(&mut modules, 0, "clock", "Noon"), Ok(()));
+        assert_eq!(screen_pass_cost(&modules), 20);
+        // A text module beside it stays free: the cost is per module kind.
+        assert_eq!(screen_set_module(&mut modules, 1, "text", "Hi"), Ok(()));
+        assert_eq!(screen_pass_cost(&modules), 20);
+    }
+
+    #[test]
+    fn the_tablet_line_skips_a_clock_module() {
+        let mut modules = blank_screen();
+        assert_eq!(screen_set_module(&mut modules, 0, "clock", "Noon"), Ok(()));
+        assert_eq!(tablet_line_text(&modules), None);
+        assert_eq!(screen_set_module(&mut modules, 3, "text", "Hello"), Ok(()));
+        assert_eq!(tablet_line_text(&modules), Some("Hello".to_owned()));
+    }
+
+    // Slice 53: the screen's counter module (`CounterScreenModule`).
+
+    #[test]
+    fn a_counter_module_writes_its_target_and_line_into_a_screen_slot() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_counter(&mut modules, 6, [204, 101, 16], "Count"),
+            Ok(())
+        );
+        let module = modules[6].as_ref().expect("the counter module was stored");
+        assert_eq!(module.kind, ScreenModuleKind::Counter);
+        assert_eq!(module.target, Some([204, 101, 16]));
+        assert_eq!(module.line, "Count");
+        assert_eq!(modules[5], None);
+    }
+
+    #[test]
+    fn a_counter_module_is_active_only_inside_64_blocks_per_axis() {
+        assert!(counter_module_active([203, 101, 16], [204, 101, 16]));
+        assert!(counter_module_active(
+            [203, 101, 16],
+            [203 + 64, 101 - 64, 16 + 64]
+        ));
+        assert!(!counter_module_active([203, 101, 16], [203 + 65, 101, 16]));
+        assert!(!counter_module_active([203, 101, 16], [203, 101, 16 - 65]));
+    }
+
+    #[test]
+    fn a_counter_module_costs_four_per_tick() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_counter(&mut modules, 0, [204, 101, 16], ""),
+            Ok(())
+        );
+        assert_eq!(screen_pass_cost(&modules), 80);
+        // A text module beside it stays free: the cost is per module kind.
+        assert_eq!(screen_set_module(&mut modules, 1, "text", "Hi"), Ok(()));
+        assert_eq!(screen_pass_cost(&modules), 80);
+    }
+
+    #[test]
+    fn a_counter_module_refuses_a_slot_past_the_eleven() {
+        assert_eq!(
+            screen_set_counter(&mut blank_screen(), SCREEN_MODULE_SLOTS, [0, 0, 0], ""),
+            Err("slot 11 is outside the screen's 11 module slots".to_owned())
+        );
+    }
+
+    #[test]
+    fn the_tablet_line_skips_a_counter_module() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_counter(&mut modules, 0, [204, 101, 16], "Count"),
+            Ok(())
+        );
+        assert_eq!(tablet_line_text(&modules), None);
+        assert_eq!(screen_set_module(&mut modules, 3, "text", "Hello"), Ok(()));
+        assert_eq!(tablet_line_text(&modules), Some("Hello".to_owned()));
+    }
+
+    // Slice 61: the counter plus module (`CounterPlusModuleItem`: the same
+    // CounterScreenModule with `isPlusModule() = true`, so `validate`
+    // answers active unconditionally and the controller charges 5x).
+
+    #[test]
+    fn a_counterplus_module_writes_its_target_and_line_into_a_screen_slot() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_counterplus(&mut modules, 6, [204, 101, 16], "Count"),
+            Ok(())
+        );
+        let module = modules[6]
+            .as_ref()
+            .expect("the counterplus module was stored");
+        assert_eq!(module.kind, ScreenModuleKind::Counter);
+        assert!(module.plus);
+        assert_eq!(module.target, Some([204, 101, 16]));
+        assert_eq!(module.line, "Count");
+        assert_eq!(modules[5], None);
+    }
+
+    #[test]
+    fn a_counterplus_module_is_active_beyond_64_blocks() {
+        // The artefact (`CounterScreenModule.validate`): a plus module is
+        // `withActive(true)` before the position is looked at, while the
+        // plain module refuses at 65 blocks.
+        assert!(counterplus_module_active());
+        assert!(!counter_module_active([203, 101, 16], [203 + 65, 101, 16]));
+    }
+
+    #[test]
+    fn a_counterplus_module_costs_five_times_the_plain_one() {
+        // `ScreenTileEntity.java:663`: totalRfPerTick += rf * (isPlus ? 5 : 1),
+        // so one pass is 80 plain and 400 plus.
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_counter(&mut modules, 0, [204, 101, 16], "Count"),
+            Ok(())
+        );
+        assert_eq!(screen_pass_cost(&modules), 80);
+        assert_eq!(
+            screen_set_counterplus(&mut modules, 0, [204, 101, 16], "Count"),
+            Ok(())
+        );
+        assert_eq!(screen_pass_cost(&modules), 400);
+    }
+
+    #[test]
+    fn a_counterplus_module_refuses_a_slot_past_the_eleven() {
+        assert_eq!(
+            screen_set_counterplus(&mut blank_screen(), SCREEN_MODULE_SLOTS, [0, 0, 0], ""),
+            Err("slot 11 is outside the screen's 11 module slots".to_owned())
+        );
+    }
+
+    #[test]
+    fn the_tablet_line_skips_a_counterplus_module() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_counterplus(&mut modules, 0, [204, 101, 16], "Count"),
+            Ok(())
+        );
+        assert_eq!(tablet_line_text(&modules), None);
+        assert_eq!(screen_set_module(&mut modules, 3, "text", "Hello"), Ok(()));
+        assert_eq!(tablet_line_text(&modules), Some("Hello".to_owned()));
+    }
+
+    // Slice 54: the screen's energy module (`EnergyBarScreenModule`).
+
+    #[test]
+    fn an_energy_module_writes_its_target_side_and_line_into_a_screen_slot() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_energy(&mut modules, 6, [200, 101, 16], "Power", ModuleSide::Up),
+            Ok(())
+        );
+        let module = modules[6].as_ref().expect("the energy module was stored");
+        assert_eq!(module.kind, ScreenModuleKind::Energy);
+        assert_eq!(module.target, Some([200, 101, 16]));
+        assert_eq!(module.side, ModuleSide::Up);
+        assert_eq!(module.line, "Power");
+        assert_eq!(modules[5], None);
+    }
+
+    #[test]
+    fn an_energy_module_is_active_only_inside_64_blocks_per_axis() {
+        assert!(energy_module_active([203, 101, 16], [200, 101, 16]));
+        assert!(energy_module_active(
+            [203, 101, 16],
+            [203 + 64, 101 - 64, 16 + 64]
+        ));
+        assert!(!energy_module_active([203, 101, 16], [203 + 65, 101, 16]));
+        assert!(!energy_module_active([203, 101, 16], [203, 101, 16 - 65]));
+    }
+
+    #[test]
+    fn an_energy_module_costs_four_per_tick() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_energy(&mut modules, 0, [200, 101, 16], "", ModuleSide::Down),
+            Ok(())
+        );
+        assert_eq!(screen_pass_cost(&modules), 80);
+        // A text module beside it stays free: the cost is per module kind.
+        assert_eq!(screen_set_module(&mut modules, 1, "text", "Hi"), Ok(()));
+        assert_eq!(screen_pass_cost(&modules), 80);
+    }
+
+    #[test]
+    fn an_energy_module_refuses_a_slot_past_the_eleven() {
+        assert_eq!(
+            screen_set_energy(
+                &mut blank_screen(),
+                SCREEN_MODULE_SLOTS,
+                [0, 0, 0],
+                "",
+                ModuleSide::Down
+            ),
+            Err("slot 11 is outside the screen's 11 module slots".to_owned())
+        );
+    }
+
+    #[test]
+    fn the_tablet_line_skips_an_energy_module() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_energy(&mut modules, 0, [200, 101, 16], "Power", ModuleSide::Up),
+            Ok(())
+        );
+        assert_eq!(tablet_line_text(&modules), None);
+        assert_eq!(screen_set_module(&mut modules, 3, "text", "Hello"), Ok(()));
+        assert_eq!(tablet_line_text(&modules), Some("Hello".to_owned()));
+    }
+
+    // Slice 59: the energy plus module (`EnergyPlusModuleItem`: the same
+    // EnergyBarScreenModule with `isPlusModule() = true`, so `validate`
+    // answers active unconditionally and the controller charges 5x).
+
+    #[test]
+    fn an_energyplus_module_writes_its_target_side_and_line_into_a_screen_slot() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_energyplus(&mut modules, 6, [200, 101, 16], "Power", ModuleSide::Up),
+            Ok(())
+        );
+        let module = modules[6]
+            .as_ref()
+            .expect("the energyplus module was stored");
+        assert_eq!(module.kind, ScreenModuleKind::Energy);
+        assert_eq!(module.target, Some([200, 101, 16]));
+        assert_eq!(module.side, ModuleSide::Up);
+        assert_eq!(module.line, "Power");
+        assert_eq!(modules[5], None);
+    }
+
+    #[test]
+    fn an_energyplus_module_is_active_beyond_64_blocks() {
+        // The artefact (`EnergyBarScreenModule.validate`): a plus module is
+        // `withActive(true)` before the position is looked at, while the
+        // plain module refuses at 65 blocks.
+        assert!(energyplus_module_active());
+        assert!(!energy_module_active([203, 101, 16], [203 + 65, 101, 16]));
+    }
+
+    #[test]
+    fn an_energyplus_module_costs_five_times_the_plain_one() {
+        // `ScreenTileEntity.java:663`: totalRfPerTick += rf * (isPlus ? 5 : 1),
+        // so one pass is 80 plain and 400 plus.
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_energy(&mut modules, 0, [200, 101, 16], "", ModuleSide::Down),
+            Ok(())
+        );
+        assert_eq!(screen_pass_cost(&modules), 80);
+        assert_eq!(
+            screen_set_energyplus(&mut modules, 0, [200, 101, 16], "", ModuleSide::Down),
+            Ok(())
+        );
+        assert_eq!(screen_pass_cost(&modules), 400);
+    }
+
+    #[test]
+    fn an_energyplus_module_refuses_a_slot_past_the_eleven() {
+        assert_eq!(
+            screen_set_energyplus(
+                &mut blank_screen(),
+                SCREEN_MODULE_SLOTS,
+                [0, 0, 0],
+                "",
+                ModuleSide::Down
+            ),
+            Err("slot 11 is outside the screen's 11 module slots".to_owned())
+        );
+    }
+
+    // Slice 55: the screen's fluid module (`FluidBarScreenModule`).
+
+    #[test]
+    fn a_fluid_module_writes_its_target_and_line_into_a_screen_slot() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_fluid(&mut modules, 6, [202, 101, 16], "Mb"),
+            Ok(())
+        );
+        let module = modules[6].as_ref().expect("the fluid module was stored");
+        assert_eq!(module.kind, ScreenModuleKind::Fluid);
+        assert_eq!(module.target, Some([202, 101, 16]));
+        assert_eq!(module.line, "Mb");
+        assert_eq!(modules[5], None);
+    }
+
+    #[test]
+    fn a_fluid_module_is_active_only_inside_64_blocks_per_axis() {
+        assert!(fluid_module_active([203, 101, 16], [202, 101, 16]));
+        assert!(fluid_module_active(
+            [203, 101, 16],
+            [203 + 64, 101 - 64, 16 + 64]
+        ));
+        assert!(!fluid_module_active([203, 101, 16], [203 + 65, 101, 16]));
+        assert!(!fluid_module_active([203, 101, 16], [203, 101, 16 - 65]));
+    }
+
+    #[test]
+    fn a_fluid_module_costs_four_per_tick() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_fluid(&mut modules, 0, [202, 101, 16], ""),
+            Ok(())
+        );
+        assert_eq!(screen_pass_cost(&modules), 80);
+        // A text module beside it stays free: the cost is per module kind.
+        assert_eq!(screen_set_module(&mut modules, 1, "text", "Hi"), Ok(()));
+        assert_eq!(screen_pass_cost(&modules), 80);
+    }
+
+    #[test]
+    fn a_fluid_module_refuses_a_slot_past_the_eleven() {
+        assert_eq!(
+            screen_set_fluid(&mut blank_screen(), SCREEN_MODULE_SLOTS, [0, 0, 0], ""),
+            Err("slot 11 is outside the screen's 11 module slots".to_owned())
+        );
+    }
+
+    #[test]
+    fn the_tablet_line_skips_a_fluid_module() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_fluid(&mut modules, 0, [202, 101, 16], "Mb"),
+            Ok(())
+        );
+        assert_eq!(tablet_line_text(&modules), None);
+        assert_eq!(screen_set_module(&mut modules, 3, "text", "Hello"), Ok(()));
+        assert_eq!(tablet_line_text(&modules), Some("Hello".to_owned()));
+    }
+
+    // Slice 60: the fluid plus module (`FluidPlusModuleItem`: the same
+    // FluidBarScreenModule with `isPlusModule() = true`, so `validate`
+    // answers active unconditionally and the controller charges 5x).
+
+    #[test]
+    fn a_fluidplus_module_writes_its_target_and_line_into_a_screen_slot() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_fluidplus(&mut modules, 6, [202, 101, 16], "Mb"),
+            Ok(())
+        );
+        let module = modules[6]
+            .as_ref()
+            .expect("the fluidplus module was stored");
+        assert_eq!(module.kind, ScreenModuleKind::Fluid);
+        assert_eq!(module.target, Some([202, 101, 16]));
+        assert_eq!(module.line, "Mb");
+        assert!(module.plus);
+        assert_eq!(modules[5], None);
+    }
+
+    #[test]
+    fn a_fluidplus_module_is_active_beyond_64_blocks() {
+        // The artefact (`FluidBarScreenModule.validate`): a plus module is
+        // `withActive(true)` before the position is looked at, while the
+        // plain module refuses at 65 blocks.
+        assert!(fluidplus_module_active());
+        assert!(!fluid_module_active([203, 101, 16], [203 + 65, 101, 16]));
+    }
+
+    #[test]
+    fn a_fluidplus_module_costs_five_times_the_plain_one() {
+        // `ScreenTileEntity.java:663`: totalRfPerTick += rf * (isPlus ? 5 : 1),
+        // so one pass is 80 plain and 400 plus.
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_fluid(&mut modules, 0, [202, 101, 16], ""),
+            Ok(())
+        );
+        assert_eq!(screen_pass_cost(&modules), 80);
+        assert_eq!(
+            screen_set_fluidplus(&mut modules, 0, [202, 101, 16], ""),
+            Ok(())
+        );
+        assert_eq!(screen_pass_cost(&modules), 400);
+    }
+
+    #[test]
+    fn a_fluidplus_module_refuses_a_slot_past_the_eleven() {
+        assert_eq!(
+            screen_set_fluidplus(&mut blank_screen(), SCREEN_MODULE_SLOTS, [0, 0, 0], ""),
+            Err("slot 11 is outside the screen's 11 module slots".to_owned())
+        );
+    }
+
+    #[test]
+    fn an_inventory_module_writes_its_target_and_slots_into_a_screen_slot() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_inventory(&mut modules, 8, [202, 101, 20], [0, 1, 2, 3]),
+            Ok(())
+        );
+        let module = modules[8]
+            .as_ref()
+            .expect("the inventory module was stored");
+        assert_eq!(module.kind, ScreenModuleKind::Inventory);
+        assert_eq!(module.target, Some([202, 101, 20]));
+        assert_eq!(module.slots, [0, 1, 2, 3]);
+        assert_eq!(modules[7], None);
+    }
+
+    #[test]
+    fn an_inventory_module_is_active_only_inside_64_blocks_per_axis() {
+        assert!(inventory_module_active([203, 101, 16], [202, 101, 16]));
+        assert!(inventory_module_active(
+            [203, 101, 16],
+            [203 + 64, 101 - 64, 16 + 64]
+        ));
+        assert!(!inventory_module_active(
+            [203, 101, 16],
+            [203 + 65, 101, 16]
+        ));
+        assert!(!inventory_module_active(
+            [203, 101, 16],
+            [203, 101, 16 - 65]
+        ));
+    }
+
+    #[test]
+    fn an_inventory_module_costs_four_per_tick() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_inventory(&mut modules, 0, [202, 101, 20], [0, 1, 2, 3]),
+            Ok(())
+        );
+        assert_eq!(screen_pass_cost(&modules), 80);
+        // A text module beside it stays free: the cost is per module kind.
+        assert_eq!(screen_set_module(&mut modules, 1, "text", "Hi"), Ok(()));
+        assert_eq!(screen_pass_cost(&modules), 80);
+    }
+
+    #[test]
+    fn an_inventory_module_refuses_a_slot_past_the_eleven() {
+        assert_eq!(
+            screen_set_inventory(&mut blank_screen(), SCREEN_MODULE_SLOTS, [0, 0, 0], [-1; 4]),
+            Err("slot 11 is outside the screen's 11 module slots".to_owned())
+        );
+    }
+
+    #[test]
+    fn the_tablet_line_skips_an_inventory_module() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_inventory(&mut modules, 0, [202, 101, 20], [0, 1, 2, 3]),
+            Ok(())
+        );
+        assert_eq!(tablet_line_text(&modules), None);
+        assert_eq!(screen_set_module(&mut modules, 3, "text", "Hello"), Ok(()));
+        assert_eq!(tablet_line_text(&modules), Some("Hello".to_owned()));
+    }
+
+    #[test]
+    fn an_inventory_modules_slot_index_is_empty_past_the_handler() {
+        // Upstream `InventoryScreenModule.getItemStack`: -1 is EMPTY, a slot
+        // past the handler's size is EMPTY, otherwise the slot itself.
+        assert_eq!(inventory_slot_index(-1, 41), None);
+        assert_eq!(inventory_slot_index(0, 41), Some(0));
+        assert_eq!(inventory_slot_index(40, 41), Some(40));
+        assert_eq!(inventory_slot_index(41, 41), None);
+    }
+
+    // Slice 62: the inventory plus module (`InventoryPlusModuleItem`).
+
+    #[test]
+    fn an_inventoryplus_module_writes_its_target_and_slots_into_a_screen_slot() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_inventoryplus(&mut modules, 8, [202, 101, 20], [0, 1, 2, 3]),
+            Ok(())
+        );
+        let module = modules[8]
+            .as_ref()
+            .expect("the inventoryplus module was stored");
+        assert_eq!(module.kind, ScreenModuleKind::Inventory);
+        assert!(module.plus);
+        assert_eq!(module.target, Some([202, 101, 20]));
+        assert_eq!(module.slots, [0, 1, 2, 3]);
+        assert_eq!(modules[7], None);
+    }
+
+    #[test]
+    fn an_inventoryplus_module_is_active_beyond_64_blocks() {
+        // The artefact (`InventoryScreenModule.validate`): a plus module is
+        // `withActive(true)` before the position is looked at, while the
+        // plain module refuses at 65 blocks.
+        assert!(inventoryplus_module_active());
+        assert!(!inventory_module_active(
+            [203, 101, 16],
+            [203 + 65, 101, 16]
+        ));
+    }
+
+    #[test]
+    fn an_inventoryplus_module_costs_five_times_the_plain_one() {
+        // `ScreenTileEntity.java:663`: totalRfPerTick += rf * (isPlus ? 5 : 1),
+        // so one pass is 80 plain and 400 plus.
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_inventory(&mut modules, 0, [202, 101, 20], [0, 1, 2, 3]),
+            Ok(())
+        );
+        assert_eq!(screen_pass_cost(&modules), 80);
+        assert_eq!(
+            screen_set_inventoryplus(&mut modules, 0, [202, 101, 20], [0, 1, 2, 3]),
+            Ok(())
+        );
+        assert_eq!(screen_pass_cost(&modules), 400);
+    }
+
+    #[test]
+    fn an_inventoryplus_module_refuses_a_slot_past_the_eleven() {
+        assert_eq!(
+            screen_set_inventoryplus(&mut blank_screen(), SCREEN_MODULE_SLOTS, [0, 0, 0], [-1; 4]),
+            Err("slot 11 is outside the screen's 11 module slots".to_owned())
+        );
+    }
+
+    #[test]
+    fn the_tablet_line_skips_an_inventoryplus_module() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_inventoryplus(&mut modules, 0, [202, 101, 20], [0, 1, 2, 3]),
+            Ok(())
+        );
+        assert_eq!(tablet_line_text(&modules), None);
+        assert_eq!(screen_set_module(&mut modules, 3, "text", "Hello"), Ok(()));
+        assert_eq!(tablet_line_text(&modules), Some("Hello".to_owned()));
+    }
+
+    // Slice 57: the screen's machine information module
+    // (`MachineInformationScreenModule`).
+
+    #[test]
+    fn a_machineinfo_module_writes_its_target_tag_and_line_into_a_screen_slot() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_machineinfo(&mut modules, 7, [204, 101, 10], "Info", 2),
+            Ok(())
+        );
+        let module = modules[7]
+            .as_ref()
+            .expect("the machineinfo module was stored");
+        assert_eq!(module.kind, ScreenModuleKind::MachineInfo);
+        assert_eq!(module.target, Some([204, 101, 10]));
+        assert_eq!(module.tag, 2);
+        assert_eq!(module.line, "Info");
+        assert_eq!(modules[6], None);
+    }
+
+    #[test]
+    fn a_machineinfo_module_is_active_only_inside_64_blocks_per_axis() {
+        assert!(machineinfo_module_active([203, 101, 16], [204, 101, 10]));
+        assert!(machineinfo_module_active(
+            [203, 101, 16],
+            [203 + 64, 101 - 64, 16 + 64]
+        ));
+        assert!(!machineinfo_module_active(
+            [203, 101, 16],
+            [203 + 65, 101, 16]
+        ));
+        assert!(!machineinfo_module_active(
+            [203, 101, 16],
+            [203, 101, 16 - 65]
+        ));
+    }
+
+    #[test]
+    fn a_machineinfo_module_costs_four_per_tick() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_machineinfo(&mut modules, 0, [204, 101, 10], "", 0),
+            Ok(())
+        );
+        assert_eq!(screen_pass_cost(&modules), 80);
+        // A text module beside it stays free: the cost is per module kind.
+        assert_eq!(screen_set_module(&mut modules, 1, "text", "Hi"), Ok(()));
+        assert_eq!(screen_pass_cost(&modules), 80);
+    }
+
+    #[test]
+    fn a_machineinfo_module_refuses_a_slot_past_the_eleven() {
+        assert_eq!(
+            screen_set_machineinfo(&mut blank_screen(), SCREEN_MODULE_SLOTS, [0, 0, 0], "", 0),
+            Err("slot 11 is outside the screen's 11 module slots".to_owned())
+        );
+    }
+
+    #[test]
+    fn the_tablet_line_skips_a_machineinfo_module() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_machineinfo(&mut modules, 0, [204, 101, 10], "Info", 0),
+            Ok(())
+        );
+        assert_eq!(tablet_line_text(&modules), None);
+        assert_eq!(screen_set_module(&mut modules, 3, "text", "Hello"), Ok(()));
+        assert_eq!(tablet_line_text(&modules), Some("Hello".to_owned()));
+    }
+
+    #[test]
+    fn a_machineinfo_tag_selects_the_machine_field_and_a_bad_tag_reads_bad() {
+        assert_eq!(machineinfo_value(0, 5_000, 50_000), "5000");
+        assert_eq!(machineinfo_value(1, 5_000, 50_000), "50000");
+        assert_eq!(machineinfo_value(2, 5_000, 50_000), "10");
+        // Upstream's exact out-of-range text
+        // (`MachineInformationScreenModule.getData`: "[BAD TAG]").
+        assert_eq!(machineinfo_value(9, 5_000, 50_000), "[BAD TAG]");
+        assert_eq!(machineinfo_value(-1, 5_000, 50_000), "[BAD TAG]");
+    }
+
+    #[test]
+    fn a_machineinfo_progress_is_the_percent_of_the_capacity() {
+        assert_eq!(machineinfo_progress(5_000, 50_000), 10);
+        assert_eq!(machineinfo_progress(1_000, 50_000), 2);
+        assert_eq!(machineinfo_progress(0, 50_000), 0);
+        // A capacity of 0 (an empty handler) reads no progress, not a division.
+        assert_eq!(machineinfo_progress(0, 0), 0);
+        assert_eq!(machineinfo_progress(5, 0), 0);
+    }
+
+    // Slice 58: the screen's button module (`ButtonScreenModule`).
+
+    #[test]
+    fn a_button_module_writes_channel_toggle_and_line_into_a_screen_slot() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_button(&mut modules, 4, 31, true, "Press"),
+            Ok(())
+        );
+        let module = modules[4].as_ref().expect("the button module was stored");
+        assert_eq!(module.kind, ScreenModuleKind::Button);
+        assert_eq!(module.channel, 31);
+        assert!(module.toggle);
+        assert!(!module.held);
+        assert_eq!(module.line, "Press");
+        assert_eq!(modules[3], None);
+    }
+
+    #[test]
+    fn a_button_module_refuses_channel_minus_one_and_a_slot_past_the_eleven() {
+        let mut modules = blank_screen();
+        assert_eq!(screen_set_button(&mut modules, 4, 31, true, "Keep"), Ok(()));
+        assert_eq!(
+            screen_set_button(&mut modules, 4, REDSTONE_CHANNEL_UNSET, true, "Nope"),
+            Err("Module is not linked to redstone channel!".to_owned())
+        );
+        assert_eq!(
+            screen_set_button(&mut modules, SCREEN_MODULE_SLOTS, 31, true, "Over"),
+            Err("slot 11 is outside the screen's 11 module slots".to_owned())
+        );
+        // Both refusals changed nothing.
+        let module = modules[4].as_ref().expect("the button module is intact");
+        assert_eq!(module.channel, 31);
+        assert_eq!(module.line, "Keep");
+    }
+
+    #[test]
+    fn a_toggle_button_flips_its_channel_between_fifteen_and_zero() {
+        let mut channels = RedstoneChannels::default();
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_button(&mut modules, 4, 31, true, "Press"),
+            Ok(())
+        );
+        let module = modules[4].as_mut().expect("the button module was stored");
+        assert_eq!(button_press(&mut channels, module), Ok(15));
+        assert_eq!(channels.value(31), Some(15));
+        assert_eq!(button_press(&mut channels, module), Ok(0));
+        assert_eq!(channels.value(31), Some(0));
+        // A toggle press is a click, never a hold.
+        assert!(!module.held);
+    }
+
+    #[test]
+    fn a_non_toggle_button_presses_and_releases() {
+        let mut channels = RedstoneChannels::default();
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_button(&mut modules, 4, 32, false, "Pulse"),
+            Ok(())
+        );
+        let module = modules[4].as_mut().expect("the button module was stored");
+        assert_eq!(button_press(&mut channels, module), Ok(15));
+        assert!(module.held);
+        assert_eq!(channels.value(32), Some(15));
+        assert_eq!(button_press(&mut channels, module), Ok(0));
+        assert!(!module.held);
+        assert_eq!(channels.value(32), Some(0));
+        // A rewrite of the same channel + toggle keeps a pending press; a
+        // rewrite of another channel starts a fresh click.
+        assert_eq!(button_press(&mut channels, module), Ok(15));
+        assert!(module.held);
+        assert_eq!(
+            screen_set_button(&mut modules, 4, 32, false, "Pulse"),
+            Ok(())
+        );
+        assert!(modules[4].as_ref().expect("stored").held);
+        assert_eq!(
+            screen_set_button(&mut modules, 4, 33, false, "Other"),
+            Ok(())
+        );
+        assert!(!modules[4].as_ref().expect("stored").held);
+    }
+
+    #[test]
+    fn a_button_press_on_an_unset_channel_is_refused() {
+        let mut channels = RedstoneChannels::default();
+        let mut module = ScreenModule {
+            kind: ScreenModuleKind::Button,
+            ..ScreenModule::default()
+        };
+        assert_eq!(
+            button_press(&mut channels, &mut module),
+            Err("Module is not linked to redstone channel!".to_owned())
+        );
+        assert_eq!(channels, RedstoneChannels::default());
+    }
+
+    #[test]
+    fn a_button_module_costs_nine_per_tick() {
+        let mut modules = blank_screen();
+        assert_eq!(
+            screen_set_button(&mut modules, 0, 31, true, "Press"),
+            Ok(())
+        );
+        assert_eq!(screen_pass_cost(&modules), 180);
+        // A text module beside it stays free: the cost is per module kind.
+        assert_eq!(screen_set_module(&mut modules, 1, "text", "Hi"), Ok(()));
+        assert_eq!(screen_pass_cost(&modules), 180);
+    }
+
+    #[test]
+    fn a_button_modules_state_is_its_toggle_channels_on_off() {
+        let mut channels = RedstoneChannels::default();
+        let mut modules = blank_screen();
+        channels.set_value(31, 15);
+        assert_eq!(
+            screen_set_button(&mut modules, 4, 31, true, "Press"),
+            Ok(())
+        );
+        let toggle = modules[4].as_ref().expect("stored");
+        assert_eq!(button_module_state(&channels, toggle), Some(true));
+        channels.set_value(31, 0);
+        assert_eq!(button_module_state(&channels, toggle), Some(false));
+        // A non-toggle module has no server data, as upstream's getData is null.
+        assert_eq!(
+            screen_set_button(&mut modules, 5, 32, false, "Pulse"),
+            Ok(())
+        );
+        assert_eq!(
+            button_module_state(&channels, modules[5].as_ref().expect("stored")),
+            None
+        );
+        // An unlinked module reads no state either.
+        let unlinked = ScreenModule {
+            kind: ScreenModuleKind::Button,
+            ..ScreenModule::default()
+        };
+        assert_eq!(button_module_state(&channels, &unlinked), None);
+    }
+
     #[test]
     fn a_filled_syringe_matches_only_its_recipe_at_full() {
         let full_witch = SyringeData {
@@ -4167,6 +6976,67 @@ mod tests {
             AnalyzerStatus::Ok
         ));
         assert_eq!(data.status, Some(AnalyzerStatus::Ok));
+    }
+
+    // Slice 45: force-teleport by probe (PorterTools.forceTeleport:43-59).
+
+    fn ok_probe() -> ProbeData {
+        ProbeData {
+            destination: Some(probed_dest()),
+            status: Some(AnalyzerStatus::Ok),
+        }
+    }
+
+    #[test]
+    fn a_ready_probe_force_teleports_across_dimensions_at_y_plus_one() {
+        assert_eq!(
+            force_teleport(&ok_probe(), "minecraft:overworld"),
+            Some(("minecraft:the_end".to_owned(), [203.5, 102.0, 12.5]))
+        );
+    }
+
+    #[test]
+    fn a_ready_probe_force_teleports_within_a_dimension_at_y_plus_one_and_a_half() {
+        assert_eq!(
+            force_teleport(&ok_probe(), "minecraft:the_end"),
+            Some(("minecraft:the_end".to_owned(), [203.5, 102.5, 12.5]))
+        );
+    }
+
+    #[test]
+    fn a_fresh_probe_force_teleports_nowhere() {
+        assert_eq!(
+            force_teleport(&ProbeData::default(), "minecraft:overworld"),
+            None
+        );
+        assert_eq!(
+            force_teleport(&ProbeData::default(), "minecraft:the_end"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_warn_probe_is_inert_even_with_a_destination() {
+        let data = ProbeData {
+            destination: Some(probed_dest()),
+            status: Some(AnalyzerStatus::Warn),
+        };
+        assert_eq!(force_teleport(&data, "minecraft:overworld"), None);
+        assert_eq!(force_teleport(&data, "minecraft:the_end"), None);
+    }
+
+    #[test]
+    fn an_unknown_or_unrecorded_readiness_is_inert() {
+        let unknown = ProbeData {
+            destination: Some(probed_dest()),
+            status: Some(AnalyzerStatus::Unknown),
+        };
+        assert_eq!(force_teleport(&unknown, "minecraft:overworld"), None);
+        let unrecorded = ProbeData {
+            destination: Some(probed_dest()),
+            status: None,
+        };
+        assert_eq!(force_teleport(&unrecorded, "minecraft:overworld"), None);
     }
 
     // Slice 10: the destination analyzer's status, signal and 20-tick re-check.
@@ -5405,6 +8275,34 @@ mod tests {
     #[test]
     fn an_unknown_mode_affects_nothing() {
         assert!(!environmental_affected("nonesuch", true, true, true, false));
+    }
+
+    #[test]
+    fn the_environmental_player_list_is_a_trimmed_deduplicated_set() {
+        assert_eq!(environmental_players(""), "");
+        assert_eq!(environmental_players("Alice"), "Alice");
+        assert_eq!(
+            environmental_players(" Bob , Alice,Bob,, Alice "),
+            "Alice,Bob"
+        );
+    }
+
+    #[test]
+    fn a_player_is_listed_by_exact_name() {
+        assert!(environmental_listed("Alice,Bob", "Bob"));
+        assert!(environmental_listed(" Alice , Bob ", "Alice"));
+        assert!(!environmental_listed("Alice,Bob", "bob"));
+        assert!(!environmental_listed("", "Alice"));
+    }
+
+    #[test]
+    fn an_absent_players_argument_keeps_the_list_and_a_dash_clears_it() {
+        assert_eq!(environmental_players_update("Alice", None), "Alice");
+        assert_eq!(environmental_players_update("Alice", Some("-")), "");
+        assert_eq!(
+            environmental_players_update("Alice", Some("Bob, Bob")),
+            "Bob"
+        );
     }
 
     #[test]
@@ -7014,6 +9912,272 @@ mod tests {
                 ("minecraft:water_breathing", 0),
                 ("minecraft:poison", 1),
             ]
+        );
+    }
+
+    #[test]
+    fn an_information_item_collects_each_channel_once() {
+        let mut data = InformationData::default();
+        assert!(data.add_channel(5));
+        assert!(
+            !data.add_channel(5),
+            "the second add is upstream's already-added answer"
+        );
+        assert!(data.has_channel(5));
+        assert_eq!(data.channels.iter().copied().collect::<Vec<_>>(), vec![5]);
+        data.add_channel(2);
+        assert_eq!(
+            data.channels.iter().copied().collect::<Vec<_>>(),
+            vec![2, 5],
+            "the set is kept sorted"
+        );
+        data.remove_channel(5);
+        assert!(!data.has_channel(5));
+    }
+
+    #[test]
+    fn a_channel_click_with_an_information_item_reads_the_blocks_channel() {
+        let mut info = InformationData::default();
+        assert_eq!(
+            channel_click(ChannelItemKind::Information, false, 5, CHANNEL_UNSET, &info),
+            ChannelClick::InfoAdded(5)
+        );
+        info.add_channel(5);
+        assert_eq!(
+            channel_click(ChannelItemKind::Information, false, 5, CHANNEL_UNSET, &info),
+            ChannelClick::InfoAlready(5)
+        );
+        assert_eq!(
+            channel_click(
+                ChannelItemKind::Information,
+                false,
+                CHANNEL_UNSET,
+                CHANNEL_UNSET,
+                &info
+            ),
+            ChannelClick::InfoNoChannel
+        );
+    }
+
+    #[test]
+    fn a_channel_block_item_moves_the_channel_both_ways() {
+        let info = InformationData::default();
+        assert_eq!(
+            channel_click(
+                ChannelItemKind::ChannelBlock,
+                false,
+                5,
+                CHANNEL_UNSET,
+                &info
+            ),
+            ChannelClick::CopyToItem(5),
+            "a plain click copies the block's channel to the item"
+        );
+        assert_eq!(
+            channel_click(
+                ChannelItemKind::ChannelBlock,
+                false,
+                CHANNEL_UNSET,
+                CHANNEL_UNSET,
+                &info
+            ),
+            ChannelClick::CopyToItem(CHANNEL_UNSET),
+            "an unset block asks for an allocation"
+        );
+        assert_eq!(
+            channel_click(ChannelItemKind::ChannelBlock, true, 5, 9, &info),
+            ChannelClick::SetBlock(9),
+            "a sneaking click sets the block from the item"
+        );
+        assert_eq!(
+            channel_click(ChannelItemKind::ChannelBlock, true, 5, CHANNEL_UNSET, &info),
+            ChannelClick::SetBlock(CHANNEL_UNSET),
+            "an unset item asks for an allocation"
+        );
+    }
+
+    #[test]
+    fn a_button_module_click_moves_the_channel_both_ways() {
+        let info = InformationData::default();
+        assert_eq!(
+            channel_click(ChannelItemKind::Button, false, 5, CHANNEL_UNSET, &info),
+            ChannelClick::CopyToItem(5),
+            "a plain click copies the block's channel onto the held module"
+        );
+        assert_eq!(
+            channel_click(
+                ChannelItemKind::Button,
+                false,
+                CHANNEL_UNSET,
+                CHANNEL_UNSET,
+                &info
+            ),
+            ChannelClick::CopyToItem(CHANNEL_UNSET),
+            "an unset block asks for an allocation written to both"
+        );
+        assert_eq!(
+            channel_click(ChannelItemKind::Button, true, 9, 5, &info),
+            ChannelClick::SetBlock(5),
+            "a sneaking click sets the block from the module's channel"
+        );
+        assert_eq!(
+            channel_click(ChannelItemKind::Button, true, 9, CHANNEL_UNSET, &info),
+            ChannelClick::SetBlock(CHANNEL_UNSET),
+            "an unset module asks for an allocation written to the module"
+        );
+        // The module's own data is the channel carrier: changing the channel
+        // keeps its toggle and label (`ButtonScreenModule.withChannel`).
+        let module = ScreenModule {
+            toggle: true,
+            line: "Press".to_owned(),
+            ..ScreenModule::button()
+        };
+        let changed = module.with_channel(5);
+        assert_eq!(changed.channel, 5);
+        assert!(changed.toggle);
+        assert_eq!(changed.line, "Press");
+        assert_eq!(changed.kind, ScreenModuleKind::Button);
+    }
+
+    #[test]
+    fn a_plain_item_is_ignored_by_the_channel_block() {
+        assert_eq!(
+            channel_click(
+                ChannelItemKind::Other,
+                false,
+                5,
+                7,
+                &InformationData::default()
+            ),
+            ChannelClick::Ignored
+        );
+        assert_eq!(
+            channel_click(
+                ChannelItemKind::Other,
+                true,
+                5,
+                7,
+                &InformationData::default()
+            ),
+            ChannelClick::Ignored
+        );
+    }
+}
+
+#[cfg(test)]
+mod dialing_tests {
+    use super::*;
+
+    fn dest(x: i32, z: i32) -> Destination {
+        Destination {
+            dimension: "minecraft:the_end".to_owned(),
+            pos: [x, 101, z],
+        }
+    }
+
+    #[test]
+    fn the_destination_table_numbers_receivers_in_order_and_keeps_last_id() {
+        let mut table = DestinationTable::default();
+        assert_eq!(table.new_id(&dest(0, 1)), 1);
+        assert_eq!(table.new_id(&dest(0, 2)), 2);
+        assert_eq!(
+            table.new_id(&dest(0, 1)),
+            1,
+            "a known coordinate keeps its id"
+        );
+        assert_eq!(table.remove(&dest(0, 2)), Some(2));
+        assert_eq!(
+            table.new_id(&dest(0, 3)),
+            3,
+            "lastId is not reused after a removal"
+        );
+        assert_eq!(table.len(), 2);
+    }
+
+    #[test]
+    fn the_destination_table_round_trips_through_its_saved_form() {
+        let mut table = DestinationTable::default();
+        let id = table.new_id(&dest(0, 12));
+        let text = table.format();
+        assert_eq!(DestinationTable::parse(&text), table);
+        assert_eq!(
+            DestinationTable::parse(&text).coordinate_for(id),
+            Some(&dest(0, 12))
+        );
+        assert_eq!(
+            DestinationTable::parse("lastId\t7\nnot a record\n2\tminecraft:the_end\t1\t2\t3\n"),
+            DestinationTable {
+                destinations: BTreeMap::from([(
+                    2,
+                    Destination {
+                        dimension: "minecraft:the_end".to_owned(),
+                        pos: [1, 2, 3],
+                    },
+                )]),
+                last_id: 7,
+            }
+        );
+    }
+
+    #[test]
+    fn a_receiver_registers_once_and_keeps_a_valid_saved_id() {
+        let mut table = DestinationTable::default();
+        assert_eq!(receiver_registration(&mut table, &dest(0, 12), -1), Some(1));
+        assert_eq!(receiver_registration(&mut table, &dest(0, 12), 1), None);
+        // A receiver moved (same saved id, another coordinate) takes that id back.
+        assert_eq!(receiver_registration(&mut table, &dest(0, 13), 1), Some(1));
+        assert_eq!(table.coordinate_for(1), Some(&dest(0, 13)));
+    }
+
+    #[test]
+    fn the_simple_dialer_dials_only_on_a_rising_edge() {
+        assert!(simple_dialer_rising(false, true));
+        assert!(
+            !simple_dialer_rising(true, true),
+            "a held signal dials once"
+        );
+        assert!(
+            !simple_dialer_rising(true, false),
+            "the falling edge dials nothing"
+        );
+        assert!(!simple_dialer_rising(false, false));
+    }
+
+    #[test]
+    fn a_dial_answer_names_its_bits() {
+        assert_eq!(dial_status_text(DIAL_OK), "ok");
+        assert_eq!(dial_status_text(DIAL_DIALER_POWER_LOW), "dialer power low");
+        assert_eq!(
+            dial_status_text(DIAL_INVALID_DESTINATION),
+            "invalid destination"
+        );
+    }
+
+    #[test]
+    fn a_receiver_check_names_blocked_before_power() {
+        assert_eq!(receiver_status_mask(true, RECEIVER_MIN_RF), DIAL_OK);
+        assert_eq!(
+            receiver_status_mask(true, RECEIVER_MIN_RF - 1),
+            DIAL_RECEIVER_POWER_LOW
+        );
+        assert_eq!(
+            receiver_status_mask(false, RECEIVER_CAPACITY),
+            DIAL_RECEIVER_BLOCKED,
+            "a blocked beam is reported before the power"
+        );
+    }
+
+    #[test]
+    fn a_check_costs_rf_per_check_only_when_the_buffer_covers_it() {
+        assert_eq!(charge_check(RF_PER_CHECK), Some(0));
+        assert_eq!(
+            charge_check(RF_PER_CHECK - 1),
+            None,
+            "a short buffer is not charged"
+        );
+        assert_eq!(
+            charge_check(DIALER_CAPACITY),
+            Some(DIALER_CAPACITY - RF_PER_CHECK)
         );
     }
 }

@@ -2,6 +2,7 @@
   "default_state": {
     "level": "0"
   },
+  "menu": "rftoolsutility:tank",
   "properties": {
     "explosion_resistance": 2.0,
     "hardness": 2.0,

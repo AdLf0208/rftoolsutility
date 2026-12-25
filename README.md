@@ -1,26 +1,28 @@
-# RFTools Utility for Horizon — slices 1–24: the tank, the crafter tiers, the spawner, the matter beamer, the teleporter family, the sensor, the sequencer, the timer, the counter, the analog, the logic gate, the inventory checker, the redstone transmitter/receiver, the wire and the environmental controller
+# RFTools Utility for Horizon — slices 1–72: the tank, the crafter tiers, the spawner, the matter beamer, the teleporter family, the logic blocks, the environmental controller, the screen family, the channel writer, the button module's channel click, the redstone module's block monitor and the tablet's redstone line
 
 A clean-room rewrite of [RFTools Utility](https://github.com/McJtyMods/RFToolsUtility)
 1.21-7.0.13 for [Horizon](https://github.com/horizon-rust/horizon) (Minecraft
 Java 26.3). MIT; the original copyright notice travels with the port (see
 [`LICENSE`](LICENSE) and [`LICENSE-NOTICE.md`](LICENSE-NOTICE.md)).
 
-**Status: slices 1–24, the tank, the crafter tiers, the spawner's matter gate, the matter
-beamer, the matter transmitter / receiver / booster, the destination analyzer, the sensor,
-the sequencer, the timer, the counter, the analog, the logic gate, the inventory checker, the
-redstone transmitter / receiver, the wire and the environmental controller (eight modules, seven distinct potion ids).**
-One flat SDK package (`rftoolsutility.hmod`, mod API 0.2) carries the blocks, the items, the
-models and textures, and the behaviour — see [`notes.md`](notes.md) § "Slice 27 — the poison module", § "Slice 26 — the water breathing module", § "Slice 25 — the luck module", § "Slice 24 — the night vision module", § "Slice 23 — the speed module", § "Slice 22 — distinct-id potion modules", § "Slice 21 — the second environmental module", § "Slice 20 — the environmental controller", § "Slice 19 — the wire", § "Slice 18 — the redstone transmitter/receiver", § "Slice 17 — the inventory checker",
-§ "Slice 16 — the logic gate",
-§ "Slice 15 — the analog",
-§ "Slice 14 — the counter",
-§ "Slice 13 — the timer",
-§ "Slice 12 — the sequencer",
-§ "Slice 11 — the sensor",
-§ "Slice 10 — the destination analyzer", § "Slice 9 — the teleporter family",
-§ "Slice 8 — the matter beamer", § "Slice 7 — the spawner's matter gate", § "Slice 6 — the tick's own dimension",
-§ "Slice 5 — the crafter tiers", § "Slice 4 — the spawner", § "Slice 3 — the crafter" and
-§ "Slice 2 — the tank's contents travel with its item".
+**Status: slices 1–72, the latest being the tablet's redstone module readout
+(`tablet_line` renders a redstone module on the tablet's linked screen: the channel's world
+value as the exact number in analog mode and `on`/`off` digitally, from the world channel
+table) on top of the redstone module's block-monitor mode
+(`RedstoneScreenModule.getData` with `channel == -1`: the module reads the signal of the
+block beside its target on its configured side, through the pin's `LevelRef::signal`) on
+top of the button module's channel click (the last arm of
+`RedstoneChannelBlock.useItemOn`: the held button module's own `MODULE_BUTTON_DATA` takes a
+block's channel, or sets the block from it) and the channel writer (the
+`redstone_information` item and the channel click on the redstone receiver/transmitter), the
+screen family's modules
+(the screen, its controller and hitblock, the tablet/link items, and the text, redstone, clock,
+counter, energy, fluid, inventory and machine-information modules with their plus variants), the
+tank, the crafter tiers, the spawner, the matter beamer, the teleporter family, the logic blocks
+and the environmental controller.** One flat SDK package (`rftoolsutility.hmod`, mod API 0.2) carries
+the blocks, the items, the models and textures, and the behaviour. The full per-slice record is
+[`notes.md`](notes.md) - each `## Slice N` section is that slice's evidence, and the newest one is
+the current state.
 
 ## What works
 
@@ -78,8 +80,23 @@ models and textures, and the behaviour — see [`notes.md`](notes.md) § "Slice 
   across dimensions through the SDK's entity level transfer. A player leaving the beam or a
   power failure interrupts the trip with a cooldown; a receiver needs two clear blocks above and
   5,000 FE. An adjacent matter booster plus 20,000 FE mitigates a weak receiver. All three
-  blocks and their carried content ship; the dialing device, destination GUI, syringe and beam
+  blocks and their carried content ship; the destination GUI, syringe and beam
   renderer do not.
+- `rftoolsutility:dialing_device` and `rftoolsutility:simple_dialer` — the **dialing family**.
+  A matter receiver registers itself in the save's destination table under an integer id (the
+  artefact's `TPDestinations` world data, kept in the save's own
+  `<world>/horizon-mod-data/rftoolsutility/` file), and the dialing device points a nearby
+  transmitter at one of those ids. `/rftoolsutility destinations [nonce]` lists the table;
+  `/rftoolsutility dialer <pos> [nonce]` reads the device's 50,000 FE buffer, the transmitters in
+  the artefact's 10/5 range and the table's size; `/rftoolsutility dialer-dial <pos> <id>
+  [once]` performs the dial for 1,000 FE (the device refills 100 FE a call), and an unknown id is
+  refused while the transmitter keeps its old destination; `/rftoolsutility dialer-check <pos>
+  <id>` is the GUI's check button: it spends the artefact's 5,000 FE check cost and answers the
+  receiver's own mask (`ok`, `receiver blocked`, `receiver power low`). The simple dialer is the
+  redstone-driven form: on a **rising edge** of the signal on its input side it dials its stored
+  transmitter to its stored receiver id (a held signal dials once, and a negative id interrupts);
+  `/rftoolsutility simpledialer <pos>` reads it and `simpledialer-set <pos> <transmitter>
+  <receiver> <once> <side>` writes what the jar's item click and wrench set.
 - `rftoolsutility:destination_analyzer` — a **passive** block (no block entity and no vanilla
   redstone output: that is what the jar's `DestinationAnalyzerBlock` and its manual say).
   Next to a dialed transmitter it enables the transmitter's receiver check, every 20 ticks: the
@@ -168,6 +185,22 @@ models and textures, and the behaviour — see [`notes.md`](notes.md) § "Slice 
    a fresh id), and `/rftoolsutility redstone <pos> [nonce]` prints the parsed channel, power,
    table value, output, lamp and game time — so a leg can prove a lamp beside a receiver on the
    fed channel lights while one on another channel stays dark, across a relaunch.
+- `rftoolsutility:redstone_information` and the **channel click** on those two blocks - the
+   writer half of the channel family. Right-clicking a receiver or transmitter with the
+   information item adds the block's channel to the item's channel set (`Added channel N!`, or
+   `Channel N was already added!`; an unset block answers `Block has no channel yet!`). With a
+   channel block item the click copies the block's channel onto the item, and a sneaking click
+   sets the block from the item - either side allocating a fresh id from the world table when it
+   is unset. The channel rides the block item as `rftoolsutility:redstonechannel_data` on break
+   and place (`applyImplicitComponents`/`collectImplicitComponents`). With the **button module**
+   the same click moves the channel through the module's own
+   `rftoolsutility:module_button_data` (`ButtonScreenModule`): a plain click copies the block's
+   channel onto the module, a sneaking click sets the block from it, and the channel the module
+   then presses on a screen is the copied one (`/rftoolsutility screen-button-held` is that
+   GUI-less insert-and-press). `/rftoolsutility
+   channel-item [nonce]` reads the held item's channel set and channel (and, for the button
+   module, its own module channel, toggle and label). The information item's
+   own GUI (and the tablet redstone GUI) is not ported: `blocked(no-information-oracle)`.
 - `rftoolsutility:environmental_controller`, `rftoolsutility:regeneration_module`,
    `rftoolsutility:regenerationplus_module`, `rftoolsutility:haste_module` and
    `rftoolsutility:speed_module`, `rftoolsutility:nightvision_module`,
@@ -199,7 +232,9 @@ models and textures, and the behaviour — see [`notes.md`](notes.md) § "Slice 
   [nonce]`, `mob <pos> <id>`, `matter <pos> <m0> <m1> <m2>` and `recipes [nonce]` for the
   spawner, its stores and its table; `/rftoolsutility beamer <pos> [nonce]` and
   `link <pos> <dest>` for the beamer and its destination; `/rftoolsutility dial <pos> <dim> <x>
-  <y> <z>`, `transmitter <pos> [nonce]`, `receiver <pos> [nonce]` and `analyzer <pos> [nonce]`
+  <y> <z>`, `destinations [nonce]`, `dialer <pos> [nonce]`, `dialer-dial <pos> <id> [once]`,
+  `dialer-check <pos> <id>`,
+  `transmitter <pos> [nonce]`, `receiver <pos> [nonce]` and `analyzer <pos> [nonce]`
   for the teleporter family (the analyzer prints `signal=<0|7|15> status=<warn|unknown|ok>`);
   `/rftoolsutility sensor <pos> [nonce]` and `sensor-set <pos> <kind> <target> <area> <group>
   <facing>` for the sensor (the readout prints `signal=<0|15> type=… target=… facing=…`).
@@ -234,7 +269,11 @@ models and textures, and the behaviour — see [`notes.md`](notes.md) § "Slice 
    The redstone pair's commands are `/rftoolsutility redstone <pos> [nonce]` and
    `redstone-set <pos> <channel> <analog> <facing>`; the readout prints `channel=… power=…
    prev=… value=… output=… changed=… lamp=… facing=… time=…` (`changed`/`time` are game-time
-   stamps, `output` is the exact strength the redstone hook reports).
+   stamps, `output` is the exact strength the redstone hook reports). The channel family's item
+   readout is `/rftoolsutility channel-item [nonce]`: the held item's id, its information
+   channel set and its channel component, e.g. `Channel item
+   rftoolsutility:redstone_information: channels=[5] channel=- nonce=…` (a button module adds
+   its own `module=<n|-> toggle=<true|false> line="…"`).
 
    The wire's commands are `/rftoolsutility wire <pos> [nonce]` and `wire-set <pos> <facing>`; its
    readout prints `input=… power=… output=… changed=… forward=… lamp=… facing=… time=…` (`changed`
@@ -242,7 +281,7 @@ models and textures, and the behaviour — see [`notes.md`](notes.md) § "Slice 
    `output` is the exact strength the redstone hook reports **only on the input side**).
 
    The environmental controller's commands are `/rftoolsutility environmental <pos> [nonce]` and
-   `environmental-set <pos> <radius> <miny> <maxy> <mode> <enabled>`. Its readout prints
+   `environmental-set <pos> <radius> <miny> <maxy> <mode> <enabled> [players]`. Its readout prints
    `energy=…/500000 active=… mode=… radius=… miny=… maxy=… rf=… modules=… effect=… amplifier=…`,
    where the effect is read from the command player's **own** game effect store
    (`LivingRef::effect`) — `effect=minecraft:regeneration amplifier=0` with the first module,
@@ -250,12 +289,53 @@ models and textures, and the behaviour — see [`notes.md`](notes.md) § "Slice 
    controller is disabled, out of range or has no module. The slice-22 `effects=` field is the
    player's **full** effect list from the stamped `LivingRef::effects`, e.g.
    `minecraft:regeneration@2,minecraft:haste@0` with all three modules installed (`none` when
-   the player has no effect).
+   the player has no effect). `environmental-set`'s optional `players` argument is the GUI's
+   player-list editor (`EnvironmentalData.players`): a comma-separated set of names, `-` to
+   clear it, absent to keep it; the readout prints it as `players=<a,b|->`, and the
+   whitelist/blacklist modes read it exactly as `isPlayerAffected` does.
+
+   The screen family's commands are `/rftoolsutility screen <pos> [nonce]`,
+   `screen-set <pos> <slot> <kind> <text>`, `screen-redstone <pos> <slot> <channel> <analog>`,
+   `screen-redstone-monitor <pos> <slot> <target> <side> <analog>`,
+   `screen-counter <pos> <slot> <target> <line>`,
+   `screen-counterplus <pos> <slot> <target> <line>`,
+   `screen-energy <pos> <slot> <target> <line> <side>`,
+   `screen-energyplus <pos> <slot> <target> <line> <side>`,
+   `screen-fluid <pos> <slot> <target> <line>`,
+   `screen-fluidplus <pos> <slot> <target> <line>`,
+   `screen-inventory <pos> <slot> <target> <s1> <s2> <s3> <s4>`,
+   `screen-inventoryplus <pos> <slot> <target> <s1> <s2> <s3> <s4>`,
+   `screen-machineinfo <pos> <slot> <target> <line> <tag>`,
+   `screen-button <pos> <slot> <channel> <toggle> <line>`,
+   `screen-controller <pos> [nonce]`, `screen-link <pos> <screen>`, `hitblock <pos>`,
+   `hitblock-link <pos> <screen>`, `tablet [nonce]` and `tablet-link <screen>`. The screen
+   readout prints each module parsed: a text module's line, a redstone module's channel value
+   and text (with `channel=-1` it is the block monitor: the target, the side, the active flag
+   and the exact signal the block beside the target puts out toward that side), a clock module's `time=HH:MM` resolved from the level clock (the time of day
+   `/time set` moves), a counter module's target, active flag and count read from the
+   referenced Counter block, an energy module's target, face, active flag and amount/capacity
+   read through the pin's `ENERGY` capability (its plus variant, `screen-energyplus`, stays
+   active at any distance and is charged five times, as `ScreenTileEntity` charges a plus
+   module), a fluid module's target, active flag and
+   amount/capacity read through the pin's `FLUIDS` capability (its plus variant,
+   `screen-fluidplus`, is likewise always active and charged five times), an inventory module's target,
+   active flag, slot count and four configured stacks read through the pin's `ITEMS`
+   capability (its plus variant, `screen-inventoryplus`, is likewise always active and charged
+   five times), a machine information module's target, active flag, selected tag, tag value,
+   energy, capacity and charge progress read through the pin's `ENERGY` capability, a button
+   module's channel, toggle mode, held state and channel value (its press writes the same
+   world-saved channel table the redstone pair reads), with the
+   controller's 20-tick power pass and the hitblock's forwarded hit beside them.
 
 ## What does not (yet)
 
-The dialing device, destination GUI, screens and their 30 modules, the rest of the logic
-blocks (the sensor, sequencer, timer, counter, analog, logic gate, inventory checker, redstone transmitter/receiver and wire are ported), the other 21 environmental modules, the controller's GUI, the tank's GUI and filter slot, the
+The dialing device's destination GUI (its commands replace it), the screens' remaining modules (the screen, its controller
+and hitblock, the tablet/link items and the text, redstone, clock, counter, energy, fluid
+(with its plus variant), inventory (with its plus variant), machine information and button
+modules are ported), the
+rest of the logic blocks (the sensor, sequencer, timer, counter, analog, logic gate, inventory
+checker, redstone transmitter/receiver and wire are ported), the other 21 environmental
+modules, the controller's GUI, the tank's GUI and filter slot, the
 fluid quad inside its window, the crafter's GUI, the spawner's GUI, the syringe that sets the
 mob, six-way facing, the item tooltips, the wrench item (a command links the beamer instead),
 the infusing power discount and the analyzer's vanilla redstone output (the artefact has none —
@@ -267,17 +347,21 @@ the reason for each, is in
 
 ## Building and checking
 
+Builds are hosted (Tier G primary): the GitHub Actions workflow on
+`test/github-actions-rftoolsutility` runs fmt/clippy/unit tests, the package build
+twice (byte-identical), `cargo horizon-mod check` and `fits` against the pin, and the
+full e2e with the inverted SELFTEST.
+
 ```sh
-ports/tools/build-slot.sh run --job W1-rftoolsutility --port ports/rftoolsutility \
-    --step build -- bash -c 'rm -f Cargo.lock && CARGO_INCREMENTAL=0 cargo horizon-mod build'
-ports/tools/build-slot.sh run --job W1-rftoolsutility --port ports/rftoolsutility \
-    --step check -- bash -c 'cargo horizon-mod check rftoolsutility.hmod &&
-        cargo horizon-mod fits rftoolsutility.hmod --build 0a875da'
+ports/tools/gh-slice.sh prepare  rftoolsutility
+ports/tools/gh-slice.sh dispatch rftoolsutility
+ports/tools/gh-slice.sh watch-bg rftoolsutility <run-id>
+ports/tools/gh-slice.sh await    rftoolsutility <run-id>
+ports/tools/gh-slice.sh mirror   rftoolsutility <run-id>   # logs + the delivered .hmod
 ```
 
-The in-game scenario (`tools/e2e.sh`) needs a game built with this package by the
-launcher: `ports/tools/launcher-game.sh build rftoolsutility` compiles the mod
-into the Nightly at the pinned commit and exports `GAME=`/`CTL=` for the leg.
+The in-game scenario (`tools/e2e.sh`, and the focused `tools/e2e-probe.sh`) runs
+inside that hosted workflow; no local cargo/build/test runs on the dev host.
 
 See [`notes.md`](notes.md) for the hooks, the numbers and their sources, and
 [`FINDINGS.md`](FINDINGS.md) for the upstream analysis.

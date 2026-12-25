@@ -1,0 +1,18 @@
+{
+  "category": "misc",
+  "key": {
+    "M": "rftoolsutility:inventory_module",
+    "o": "#c:ender_pearls",
+    "z": "#c:ingots/gold"
+  },
+  "pattern": [
+    " o ",
+    "zMz",
+    " o "
+  ],
+  "result": {
+    "count": 1,
+    "id": "rftoolsutility:inventoryplus_module"
+  },
+  "type": "minecraft:crafting_shaped"
+}

@@ -1,6 +1,6 @@
 id = "rftoolsutility"
 name = "RFTools Utility"
-version = "0.2.45"
+version = "0.2.73"
 description = """A port of RFTools Utility for Horizon: the tank, a 32,000 mB fluid tank that holds
 one fluid at a time, takes and gives a bucket on a right click, exposes the fluid
 capability on every face and shows its fill level through the jar's own nine textures;
@@ -15,7 +15,10 @@ teleport a player standing in the transmitter's beam to the dialed receiver's co
 dimensions, charging the trip's RF over its ticks and interrupting on a power failure or a player
 leaving the beam; and the passive destination analyzer, which lets a dialed transmitter check its
 receiver's readiness (two clear blocks and 5,000 FE) every 20 ticks and report it as a signal
-strength; the sensor, which checks the block on its input side every ten ticks and emits a
+strength; the dialing device and simple dialer, which dial a transmitter to a receiver registered
+in the save's destination table by integer id - the device from its 50,000 FE buffer for 1,000 FE
+a dial, the simple dialer on a redstone rising edge - with `/rftoolsutility destinations`,
+`dialer`, `dialer-dial`, `simpledialer` and `simpledialer-set` replacing their GUIs; the sensor, which checks the block on its input side every ten ticks and emits a
 real 15/0 redstone signal beside it; the sequencer, whose seven-mode state machine pulses a
 64-bit pattern from rising edges of an input signal into the same real 15/0 redstone output; and
 the timer, whose rising-edge-reloaded countdown emits a one-tick 15 pulse every delay ticks (held
@@ -76,9 +79,72 @@ injection raises it to at most 10, and a full syringe used on the spawner sets t
 spawns; and the teleport probe, an item that snapshots a dialed matter transmitter's stored
 destination and its receiver's readiness onto itself when used on that transmitter — an
 undialed transmitter or any other block leaves it untouched — read back by
-`/rftoolsutility probe`.
+`/rftoolsutility probe` — and `/rftoolsutility probe-teleport`, the GUI-less
+equivalent of double-clicking a list entry, force-teleports the holder to a
+snapshot whose receiver still reads ready (`x+.5, y+1, z+.5` across dimensions,
+`y+1.5` within one), and is inert with no probe, no destination or a warn snapshot;
+and the environment modules' own grid craft — `/rftoolsutility module-craft
+<result>` lays a carried syringe recipe's pattern from the inventory through the
+engine (a full syringe of the recipe's mob, a module template and the pattern
+items, one of each consumed), refused below 100 percent; and the screen, a
+display block whose eleven module slots hold parsed state — `/rftoolsutility
+screen` reads them back and `/rftoolsutility screen-set` writes a text module's
+line in place of the GUI (`text` is the one module kind carried so far); and the screen
+controller, a 60,000 FE buffer (1,000/tick fill) that powers linked screens
+every 20 ticks at their modules' per-tick cost — a text module draws its
+configured 0 — linked by `/rftoolsutility screen-link` and read back by
+`/rftoolsutility screen-controller`; and the screen hitblock, an extension block
+whose attacks forward to its linked screen (`/rftoolsutility hitblock-link`
+stores the offset; the screen readout shows the last forwarded hit); and the
+tablet screen + screen link items, which carry a screen reference on the stack
+(click a screen with the link item, or `/rftoolsutility tablet-link`) read back
+by `/rftoolsutility tablet` with that screen's first rendered line (a text
+module's line, or a redstone module's channel value as the exact number in
+analog mode and on/off digitally); and the
+redstone screen module, which shows a redstone channel's value on a screen
+(`/rftoolsutility screen-redstone` writes its channel and analog mode in place of
+the module GUI; the digital text is on/off, the analog one the exact 0..15), and
+the clock screen module, which shows the world's time of day on a screen
+(`/rftoolsutility screen` resolves its `HH:MM` from the level clock and
+`/rftoolsutility screen-set` writes its label), and the counter screen module,
+which shows a Counter block's running count on a screen
+(`/rftoolsutility screen-counter` writes its target and label; a target past
+64 blocks reads inactive, as upstream's validate, and its plus variant
+`counterplus_module` (`screen-counterplus`) stays active at any distance and is
+charged five times), and the energy screen module,
+which shows a block's energy amount and capacity on a screen through the
+pin's energy capability (`/rftoolsutility screen-energy` writes its target,
+face and label; a target past 64 blocks reads inactive, as upstream's validate,
+and its plus variant `energyplus_module` (`screen-energyplus`) stays active at
+any distance and is charged five times, as ScreenTileEntity charges a plus module),
+and the fluid screen module, which shows a block's fluid tank amount and
+capacity on a screen through the pin's fluid capability
+(`/rftoolsutility screen-fluid` writes its target and label; a target past
+64 blocks reads inactive, as upstream's validate, and its plus variant
+`fluidplus_module` (`screen-fluidplus`) stays active at any distance and is
+charged five times), and the inventory screen
+module, which shows a container's slot count and up to four of its slots
+(`/rftoolsutility screen-inventory` writes its target and four slot indices; a
+target past 64 blocks reads inactive, as upstream's validate, and its plus variant
+`inventoryplus_module` (`screen-inventoryplus`) stays active at any distance and is
+charged five times), and the machine
+information screen module, which shows a machine's energy, capacity, charge
+progress and the selected information tag on a screen through the pin's energy
+capability (`/rftoolsutility screen-machineinfo` writes its target, tag and
+label; a target past 64 blocks reads inactive, as upstream's validate). The
+button screen module writes a redstone channel from a screen press
+(`/rftoolsutility screen-button` writes its channel, toggle mode and label and is
+the GUI-less press: a toggle flips the channel between 15 and 0, a non-toggle
+holds 15 until the next press releases it, and channel -1 is refused as
+upstream's unlinked click).
 `/rftoolsutility environmental` reads the player's own full effect list
 (`effects=id@amp,…`) back from the game.
+The channel block family writes the redstone-information item's channel set: a
+right-click on a redstone receiver or transmitter with the `redstone_information`
+item adds the block's channel ("Added channel N!" / already added), with a channel
+block item it copies the channel both ways (allocating a table id when unset), and
+the channel rides the block item on break and place; `/rftoolsutility channel-item`
+reads the held item's components.
 The display-only digit is not ported: upstream has no redstone output, only a client
 sprite renderer."""
 authors = ["McJty", "Horizon native mod contributors"]
@@ -95,6 +161,6 @@ side = "both"
 capabilities = ["registries"]
 
 [native]
-game = "26.3"
-horizon = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
-mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+game = "26.4.1"
+horizon = "ee172b7b26ebc080a62d0914363e5e3c4de68c84"
+mixins = "4b21053b491513f3991272cca1898e39889de06c"

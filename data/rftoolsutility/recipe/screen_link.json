@@ -1,0 +1,18 @@
+{
+  "category": "misc",
+  "key": {
+    "P": "#c:glass_panes",
+    "o": "#c:ender_pearls",
+    "r": "minecraft:redstone"
+  },
+  "pattern": [
+    "ror",
+    "PPP",
+    "rrr"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rftoolsutility:screen_link"
+  },
+  "type": "minecraft:crafting_shaped"
+}

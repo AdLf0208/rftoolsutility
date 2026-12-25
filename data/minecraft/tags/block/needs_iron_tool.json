@@ -10,6 +10,8 @@
     "rftoolsutility:matter_receiver",
     "rftoolsutility:matter_booster",
     "rftoolsutility:destination_analyzer",
+    "rftoolsutility:dialing_device",
+    "rftoolsutility:simple_dialer",
     "rftoolsutility:sensor",
     "rftoolsutility:sequencer",
     "rftoolsutility:timer",
@@ -20,6 +22,9 @@
     "rftoolsutility:redstone_transmitter",
     "rftoolsutility:redstone_receiver",
     "rftoolsutility:wire",
-    "rftoolsutility:environmental_controller"
+    "rftoolsutility:environmental_controller",
+    "rftoolsutility:screen",
+    "rftoolsutility:screen_controller",
+    "rftoolsutility:screen_hitblock"
   ]
 }

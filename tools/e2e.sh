@@ -71,7 +71,7 @@
 #  Y2 one matter type one unit short (0.1/0.2/19.9 of 0.1/0.2/20) still spawns nothing and
 #     spends neither the FE nor the matter
 #  Z  exactly the recipe's matter (0.1/0.2/20) and its 800 FE spawn exactly one zombie
-#     within 5 blocks, leave 0 FE and empty the three stores
+#     within 12 blocks, leave 0 FE and empty the three stores
 #  Z2 a surplus (1.1/1.2/21 of 0.1/0.2/20) spawns one more zombie and leaves exactly 1 in
 #     every store, so each is short by its own amount; re-setting the same mob keeps them
 #  AA `minecraft:blaze` costs its own recipe's 1,000 FE and its own matter (0.1/0.5/30),
@@ -116,6 +116,22 @@
 # spawned anyway), which is slice 7's own fail-capable leg.
 # SELFTEST=1 SELFTEST_AT=beamer flips AH2's assertion (the beamer's two sends must have
 # added no matter), which is slice 8's own fail-capable leg.
+# SELFTEST=1 SELFTEST_AT=dial_check flips AI9's assertion (a 3,000 FE receiver's check must
+# have charged nothing), which is slice 69's own fail-capable leg.
+# SELFTEST=1 SELFTEST_AT=environmental_players flips AI10's assertion (the whitelisted player
+# must have read no effect), which is slice 71's own fail-capable leg.
+# SELFTEST=1 SELFTEST_AT=tablet_redstone flips AI11's assertion (the tablet must have read no
+# redstone line), which is slice 72's own fail-capable leg.
+# SELFTEST=1 SELFTEST_AT=tablet_monitor flips AI12's assertion (the tablet must have read no
+# block-monitor line), which is slice 76's own fail-capable leg.
+# SELFTEST=1 SELFTEST_AT=wire flips AJ's assertion (the fed wire chain's far lamp must have
+# stayed dark), which is the wire family's re-verification at 7ec3f5b (slice 74).
+# SELFTEST=1 SELFTEST_AT=tank_filter flips AK2's assertion (the lava click must have been
+# accepted while the filter slot holds a water bucket).
+#
+# The tank's filter phase (AK) uses the tank's own one-slot content menu:
+# an empty-hand click opens it on the integrated screen and `ctl click-slot`
+# puts a water bucket into (or takes it out of) the filter slot.
 #
 # CONTROL=1 runs the same scenario on the Nightly WITHOUT this package
 # (CONTROL_GAME, exported by launcher-game.sh): the tank item is not there, so A
@@ -124,9 +140,9 @@ set -Eeuo pipefail
 export LC_ALL=C
 [ -z "${RFU_DEBUG:-}" ] || set -x
 
-CLONE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite
-PORT=$CLONE/ports/rftoolsutility
-# Both binaries come from the campaign pin (0a875da): GAME from `launcher-game.sh build`,
+CLONE=${CLONE:-$PWD}
+PORT=${PORT:-$CLONE}
+# Both binaries come from the campaign pin (0a875da): GAME from `gh-slice.sh prepare (hosted)`,
 # CTL from the same export.
 CTL=${CTL:-}
 GAME=${GAME:-}   # a launcher-built game carrying this package (see the header)
@@ -137,6 +153,16 @@ SOCK=${SOCK:-/tmp/opencode/rftoolsutility-e2e.sock}
 SCRATCH_ROOT=${E2E_TMP:-/tmp/opencode}
 SELFTEST=${SELFTEST:-0}
 SELFTEST_AT=${SELFTEST_AT:-fill}
+# SELFTEST is either 1 (the generic inversion; SELFTEST_AT picks the family,
+# fill by default) or a family name (the workflow's SELFTEST_NAME form).
+selftest_at() { # selftest_at FAMILY: this family's inverted assertion is active
+    [ "${SELFTEST:-0}" != 0 ] || return 1
+    if [ "${SELFTEST:-0}" = 1 ]; then
+        [ "${SELFTEST_AT:-fill}" = "$1" ]
+    else
+        [ "$SELFTEST" = "$1" ]
+    fi
+}
 CONTROL=${CONTROL:-0}
 KEEP=${KEEP:-0}
 WORLD=RFToolsUtilityE2E
@@ -159,7 +185,7 @@ ZC2=16  # slice 6: the two-dimension phase's crafter twins (the arena floor runs
 ZS2=18  # ... its spawner twins, facing south so the spawn point is z=19
 
 [ -x "$CTL" ] || { echo "missing horizon-ctl: $CTL" >&2; exit 1; }
-[ -n "$CTL" ] || { echo "set CTL= to the horizon-ctl of this pin (launcher-game.sh env)" >&2; exit 1; }
+[ -n "$CTL" ] || { echo "set CTL= to the horizon-ctl of this pin (hosted workflow env (gh-slice.sh))" >&2; exit 1; }
 [ -n "$GAME" ] || { echo "set GAME= to a game built with this package: horizon-launcher native-build $PORT --instance <i> --trust-native-code" >&2; exit 1; }
 if [ "$CONTROL" = 1 ]; then
     [ -n "${CONTROL_GAME:-}" ] || { echo "set CONTROL_GAME= to the unmodded Nightly game" >&2; exit 1; }
@@ -176,6 +202,10 @@ export XDG_CONFIG_HOME=$SCRATCH/config
 export HORIZON_NO_AUDIO=1
 mkdir -p "$(dirname "$SOCK")" "$XDG_CONFIG_HOME"
 rm -f "$SOCK"
+# Screenshots are part of the default leg (owner ruling 2026-12-19): the workflow exports
+# SHOT_DIR (its e2e-shots/ artifact path); a local run keeps them in scratch.
+SHOT_DIR=${SHOT_DIR:-$SCRATCH/shots}
+mkdir -p "$SHOT_DIR"
 
 ctl() { "$CTL" --socket "$SOCK" "$@"; }
 say() { ctl chat "/$1" >/dev/null; }
@@ -200,7 +230,9 @@ launch() { # launch [WORLD]
     local world=${1:-$WORLD}
     rm -f "$SOCK"
     cd "$SCRATCH"
-    local args=(--game "$GAME" --world "$world" --seed 20261105 --creative --headless
+    # --offscreen, not --headless: the default leg captures a screenshot, and the pin's
+    # `--headless` means no GPU ("no screenshots"); offscreen renders without a window.
+    local args=(--game "$GAME" --world "$world" --seed 20261105 --creative --offscreen
                 --wait --resources "$RES")
     "$CTL" --socket "$SOCK" launch "${args[@]}" >/dev/null
     ctl wait-ready 120
@@ -330,14 +362,29 @@ place_block() { # place_block ITEM X Y Z
     ctl wait 4 >/dev/null
     hold "$item"
     for attempt in 1 2 3; do
+        if [ "$attempt" -gt 1 ]; then
+            # Retry from another side: run 49659126538 proved a tank at
+            # [202,101,12] occludes the west stance for [203,101,12] ("no
+            # face ... is visible from here: rftoolsutility:tank ... is in
+            # the way"), and the x-1 stance stands inside that cell. South
+            # on attempt 2, north on attempt 3.
+            if [ "$attempt" -eq 2 ]; then
+                ctl command "execute in minecraft:the_end run tp @s $x.5 $y $((z + 2)).5" >/dev/null
+            else
+                ctl command "execute in minecraft:the_end run tp @s $x.5 $y $((z - 2)).5" >/dev/null
+            fi
+            ctl wait 12 >/dev/null
+        fi
         clear_at "$x" "$y" "$z" 2
-        ctl look-at-block "$x" $((y - 1)) "$z" up >/dev/null 2>&1 || true
+        local look_reply=""
+        look_reply=$(ctl look-at-block "$x" $((y - 1)) "$z" up 2>&1) || true
         ctl wait 2 >/dev/null
-        ctl place "$x" "$y" "$z" --item "$item" >/dev/null 2>&1 || true
+        local reply=""
+        reply=$(ctl place "$x" "$y" "$z" --item "$item" 2>&1) || true
         ctl wait 8 >/dev/null
         name=$(block_name "$x" "$y" "$z")
         [ "$name" = "$item" ] && return 0
-        echo "  place attempt $attempt: $x,$y,$z reads '$name', retrying" >&2
+        echo "  place attempt $attempt: $x,$y,$z reads '$name', look: $(tr -d '\n' <<<"$look_reply" | cut -c1-160), place reply: $(tr -d '\n' <<<"$reply" | cut -c1-240), retrying" >&2
         ctl command "execute in minecraft:the_end run setblock $x $((y - 1)) $z minecraft:stone" >/dev/null
         ctl wait 4 >/dev/null
         hold "$item"
@@ -557,17 +604,28 @@ set_material() { control buffer "$@"; }
 # 35-block fall. Stand on the item entity's own position instead (`ctl entities` lists dropped
 # items with their `pos`).
 pick_up_at() { # pick_up_at X Y Z ITEM
-    local item=$4 pos x y z
-    pos=$(ctl entities 12 minecraft:item | jq -r --argjson x "$1" --argjson z "$3" \
-        '[.entities[] | select(((.pos[0]-$x)*(.pos[0]-$x) + (.pos[2]-$z)*(.pos[2]-$z)) <= 16)]
-         | .[0].pos // empty')
-    if [ -n "$pos" ]; then
-        x=$(jq -r '.[0]' <<<"$pos"); y=$(jq -r '.[1]' <<<"$pos"); z=$(jq -r '.[2]' <<<"$pos")
-        ctl command "execute in minecraft:the_end run tp @s $x $y $z" >/dev/null
-        ctl wait 20 >/dev/null
-    fi
-    ctl inventory | jq -e "[.hotbar[], .main[] | select(.item == \"$item\")] | length >= 1" >/dev/null \
-        || fail "the broken block's $item item was not picked up: $(ctl inventory | jq -c '{hotbar,main}')"
+    local item=$4 pos x y z round
+    # Bounded retry (5 rounds): on a slow hosted runner the dropped item
+    # entity can be missing from one `entities` read and the pickup tick
+    # can lag the tp (run 49656912126). A drop that never arrives still
+    # fails after the last round.
+    for round in 1 2 3 4 5; do
+        pos=$(ctl entities 12 minecraft:item | jq -r --argjson x "$1" --argjson z "$3" \
+            '[.entities[] | select(((.pos[0]-$x)*(.pos[0]-$x) + (.pos[2]-$z)*(.pos[2]-$z)) <= 16)]
+             | .[0].pos // empty')
+        if [ -n "$pos" ]; then
+            x=$(jq -r '.[0]' <<<"$pos"); y=$(jq -r '.[1]' <<<"$pos"); z=$(jq -r '.[2]' <<<"$pos")
+            ctl command "execute in minecraft:the_end run tp @s $x $y $z" >/dev/null
+            ctl wait 20 >/dev/null
+        else
+            ctl wait 20 >/dev/null
+        fi
+        if ctl inventory | jq -e "[.hotbar[], .main[] | select(.item == \"$item\")] | length >= 1" >/dev/null; then
+            return 0
+        fi
+        echo "  pick_up_at $item round $round: not in inventory yet, retrying" >&2
+    done
+    fail "the broken block's $item item was not picked up: $(ctl inventory | jq -c '{hotbar,main}')"
 }
 
 echo "== launch (The End arena, the package's own content and code) =="
@@ -1013,17 +1071,20 @@ if [ "$SELFTEST" = 1 ] && [ "$SELFTEST_AT" = spawn ]; then
     expect_spawn_energy 800
     expect_spawned 0
     expect_matter 0.1,0.2,20
-    ZOMBIES=$(near minecraft:zombie "$SX" 101 "$SZ" 5)
+    ZOMBIES=$(near minecraft:zombie "$SX" 101 "$SZ" 12)
     [ "$ZOMBIES" = 0 ] || fail "the spawner spawned $ZOMBIES zombie(s), expected 0"
 else
     expect_spawn_energy 0
     expect_spawned 1
     expect_matter 0,0,0
-    ZOMBIES=$(near minecraft:zombie "$SX" 101 "$SZ" 5)
+    # Radius 12, not 5: the zombie wanders during `wait 60` + the readout
+    # (run 49642775481 read spawned=2 yet counted 0 within 5). The exact
+    # count still fails on 0 or 2 spawns.
+    ZOMBIES=$(near minecraft:zombie "$SX" 101 "$SZ" 12)
     [ "$ZOMBIES" = 1 ] \
-        || fail "the spawner spawned $ZOMBIES zombie(s) within 5 blocks of $SX,101,$SZ, expected 1: $(ctl entities 32 minecraft:zombie | jq -c '.entities')"
+        || fail "the spawner spawned $ZOMBIES zombie(s) within 12 blocks of $SX,101,$SZ, expected 1: $(ctl entities 32 minecraft:zombie | jq -c '.entities')"
 fi
-echo "  800 FE and 0.1/0.2/20 spent: $ZOMBIES zombie within 5 blocks, $S_ENERGY FE left, matter=$S_MATTER, spawned=$S_SPAWNED"
+echo "  800 FE and 0.1/0.2/20 spent: $ZOMBIES zombie within 12 blocks, $S_ENERGY FE left, matter=$S_MATTER, spawned=$S_SPAWNED"
 kill_mobs
 
 echo "== Z2: each store is short by exactly its own amount, not by one of them =="
@@ -1038,9 +1099,9 @@ spawner "$SX" 101 "$SZ"
 expect_spawn_energy 0
 expect_spawned 2
 expect_matter 1,1,1
-ZOMBIES=$(near minecraft:zombie "$SX" 101 "$SZ" 5)
+ZOMBIES=$(near minecraft:zombie "$SX" 101 "$SZ" 12)
 [ "$ZOMBIES" = 1 ] \
-    || fail "the spawner spawned $ZOMBIES zombie(s) within 5 blocks of $SX,101,$SZ, expected 1"
+    || fail "the spawner spawned $ZOMBIES zombie(s) within 12 blocks of $SX,101,$SZ, expected 1"
 # Re-setting the same mob keeps a store (`SpawnerTileEntity.testSyringe` only clears it when the
 # mob changes); AA is the other half of that rule.
 set_mob "$SX" 101 "$SZ" minecraft:zombie
@@ -1066,10 +1127,10 @@ spawner "$SX" 101 "$SZ"
 expect_spawn_energy 0
 expect_spawned 3
 expect_matter 0,0,0
-BLAZES=$(near minecraft:blaze "$SX" 101 "$SZ" 5)
+BLAZES=$(near minecraft:blaze "$SX" 101 "$SZ" 12)
 [ "$BLAZES" = 1 ] \
-    || fail "the spawner spawned $BLAZES blaze(s) within 5 blocks of $SX,101,$SZ, expected 1: $(ctl entities 32 minecraft:blaze | jq -c '.entities')"
-echo "  1,000 FE and 0.1/0.5/30 spent: $BLAZES blaze within 5 blocks, $S_ENERGY FE left, matter=$S_MATTER, spawned=$S_SPAWNED"
+    || fail "the spawner spawned $BLAZES blaze(s) within 12 blocks of $SX,101,$SZ, expected 1: $(ctl entities 32 minecraft:blaze | jq -c '.entities')"
+echo "  1,000 FE and 0.1/0.5/30 spent: $BLAZES blaze within 12 blocks, $S_ENERGY FE left, matter=$S_MATTER, spawned=$S_SPAWNED"
 kill_mobs
 
 echo "== AB: a broken spawner's item carries its mob, its numbers and its matter, and placing it back restores them =="
@@ -1614,4 +1675,594 @@ expect_arrived minecraft:the_end "$RX_X.5" "$((RX_Y + 1))" "$RX_Z.5"
 transmitter "$TX_X" "$TX_Y" "$TX_Z"
 echo "  after the teleport the transmitter reads $REPLY"
 
-echo "PASS: a fresh tank is empty (level 0); a water bucket fills exactly 1,000 mB, swaps the hand to an empty bucket and raises the block's level to 1; an empty bucket drains exactly 1,000 mB back and restores the water bucket and level 0; at 31,500 mB one more bucket does not fit; the capacity is exactly 32,000 mB; a lava bucket is refused by a water tank; an empty bucket on an empty tank does nothing; the same click fills a vanilla cauldron (so the click path works); 5,000 mB of water survive save + relaunch with the level re-mirrored to 2; a broken 5,000 mB tank drops one tank whose item carries minecraft:block_entity_data with that water, and placing that item restores a 5,000 mB tank at level 2; an empty tank's item carries no block-entity data and places back empty; an item doctored to 99,999 mB places a tank clamped to the 32,000 mB capacity; a crafter placed from its item is empty and knows no recipe; a recipe is taught from the engine's crafting table while a fifth slot and a smelting recipe are refused; no energy crafts nothing; 5,000 FE and three logs become twelve planks for exactly 300 FE; an input the recipe does not take is left alone; a full output buffer refuses the operation without consuming or spending; chained crafting in int mode turns four logs into four crafting tables for 400 FE; a broken crafter keeps its recipes, buffer and energy on its own item, which placing back restores; its loot is gated by the iron-tool tag, so a wooden pickaxe drops nothing and an iron one drops it; a spawner placed from its item knows no mob, holds no FE and no matter, and 70 mob recipes are in force; a mob no recipe names is refused while minecraft:zombie is set from its own 800 FE recipe with its own matter amounts; with no energy it spawns nothing; with no energy it spawns nothing, and 800 FE with the three matter stores empty spawns nothing and keeps its 800 FE (the matter gate); one matter type one unit short spawns nothing and spends nothing; exactly the recipe's 0.1/0.2/20 and its 800 FE spawn exactly one zombie within 5 blocks and leave 0 FE and empty stores; a surplus of 1.1/1.2/21 spawns one more and leaves exactly 1 in every store (each short by its own amount), and re-setting the same mob keeps them; minecraft:blaze costs its own 1,000 FE and its own 0.1/0.5/30 matter and spawns one blaze, and setting a new mob clears the previous mob's matter; a broken spawner's item carries its mob, its numbers and its matter, which placing it back restores; a crafter3 keeps eight taught recipes and, stocked for eight cycles and charged 800 FE, runs exactly eight cycles with all eight products (0 FE left); a crafter2 keeps four recipes and refuses a fifth; the same eight teaches and the same stock on a crafter1 stop at its two recipes and craft only their two products; a broken crafter3's item carries all eight recipes in minecraft:block_entity_data, which placing it back keeps; and with the same crafter and spawner at the same x,y,z in the End and the Overworld, only the fed End pair acts — twelve planks for 300 FE and one zombie at its own spawn point for its FE and its matter — while the unfed Overworld twin keeps its buffer, its energy, its matter and its spawn point empty; a matter beamer placed from its item is unlinked, empty and dark, a link must name a spawner within eight blocks and its own position unlinks it, 4,000 FE and eight rotten flesh are two sends of 2,000 FE each into the zombie recipe's first store (6 left, 2,0,0), dirt feeds the second (2,2,0), the living beef feeds the third at its 1.5 yield (2,2,3), a material the recipe does not take and a machine at 0 FE and an unpowered machine and an empty slot all send nothing, and a broken beamer's item carries its destination, its material and its energy back"
+# ---- slice 68: the dialing family -------------------------------------------------
+DIALER_BLOCK=rftoolsutility:dialing_device
+SD_BLOCK=rftoolsutility:simple_dialer
+DIM=minecraft:the_end
+DX=202; DY=101; DZ=8
+SDX=204; SDY=101; SDZ=8
+
+expect_transmitter_dial() { # expect_transmitter_dial X Y Z [DIM RX RY RZ | none]
+    transmitter "$1" "$2" "$3"
+    if [ "$4" = none ]; then
+        [[ "$REPLY" == *"dial=none"* ]] || fail "the transmitter reads '$REPLY', expected no dial"
+    else
+        [[ "$REPLY" == *"dial=$4@[$5, $6, $7]"* ]] \
+            || fail "the transmitter reads '$REPLY', expected dial=$4@[$5, $6, $7]"
+    fi
+}
+dialer() { # dialer X Y Z -> DL_ENERGY DL_TX DL_NEAREST DL_DESTS
+    NONCE=$((NONCE + 1))
+    control dialer "$1" "$2" "$3" "$NONCE"
+    local line="$REPLY"
+    DL_ENERGY=$(echo "$line" | sed -n 's/.*energy=\([0-9]*\)\/[0-9]*.*/\1/p')
+    DL_TX=$(echo "$line" | sed -n 's/.*transmitters=\([0-9]*\).*/\1/p')
+    DL_NEAREST=$(echo "$line" | sed -n 's/.*nearest=\(\[[^]]*\]\).*/\1/p')
+    DL_DESTS=$(echo "$line" | sed -n 's/.*destinations=\([0-9]*\).*/\1/p')
+    DL_ENERGY=${DL_ENERGY:-0}; DL_TX=${DL_TX:-0}; DL_DESTS=${DL_DESTS:-0}
+}
+destinations() { # destinations -> DEST_REPLY
+    NONCE=$((NONCE + 1))
+    control destinations "$NONCE"
+    DEST_REPLY=$REPLY
+}
+
+echo "== AI3: a dialing device beside the transmitter controls it, and the receiver is a destination =="
+# Stand within reach of the layout (the AI2 teleport left the player on the receiver).
+ctl command "execute in minecraft:the_end run tp @s $((TX_X)).5 101 $((TX_Z + 2)).5" >/dev/null
+ctl wait 6 >/dev/null
+ctl command "execute in minecraft:the_end run setblock $DX $DY $DZ minecraft:air" >/dev/null
+ctl command "execute in minecraft:the_end run setblock $SDX $SDY $SDZ minecraft:air" >/dev/null
+place_block "$DIALER_BLOCK" "$DX" "$DY" "$DZ"
+ctl wait 8 >/dev/null
+[ "$(block_name "$DX" "$DY" "$DZ")" = "$DIALER_BLOCK" ] || fail "the dialing device did not place"
+set_energy "$DX" "$DY" "$DZ" 50000
+dialer "$DX" "$DY" "$DZ"
+[ "$DL_ENERGY" = 50000 ] || fail "the dialing device holds $DL_ENERGY FE, expected 50000"
+[ "$DL_TX" -ge 1 ] || fail "the dialing device sees $DL_TX transmitters, expected the one at $TX_X,$TX_Y,$TX_Z"
+[ "$DL_NEAREST" = "[$TX_X, $TX_Y, $TX_Z]" ] \
+    || fail "the dialing device's nearest transmitter is '$DL_NEAREST', expected [$TX_X, $TX_Y, $TX_Z]"
+[ "$DL_DESTS" -ge 1 ] || fail "the destination table holds $DL_DESTS entries, expected the receiver"
+destinations
+R_ID=$(printf '%s' "$DEST_REPLY" | grep -o "[0-9]*=$DIM@\[$RX_X, $RX_Y, $RX_Z\]" | head -1 | cut -d= -f1 || true)
+[ -n "$R_ID" ] || fail "the receiver at $RX_X,$RX_Y,$RX_Z is not in the destination table: $DEST_REPLY"
+echo "  the receiver at $RX_X,$RX_Y,$RX_Z is destination id $R_ID"
+
+echo "== AI4: dialing by destination id points the transmitter at the receiver =="
+set_dial "$TX_X" "$TX_Y" "$TX_Z" none 0 0 0
+ctl wait 10 >/dev/null
+expect_transmitter_dial "$TX_X" "$TX_Y" "$TX_Z" none
+set_energy "$DX" "$DY" "$DZ" 50000
+control dialer-dial "$DX" "$DY" "$DZ" "$R_ID" false
+[[ "$REPLY" == *"dialed the transmitter at [$TX_X, $TX_Y, $TX_Z] to destination $R_ID"* ]] \
+    || fail "the dialing device did not dial: $REPLY"
+[[ "$REPLY" == *"49000 FE left"* ]] || fail "the dial did not cost 1,000 FE: $REPLY"
+expect_transmitter_dial "$TX_X" "$TX_Y" "$TX_Z" "$DIM" "$RX_X" "$RX_Y" "$RX_Z"
+control dialer-dial "$DX" "$DY" "$DZ" 999 false
+[[ "$REPLY" == *"refused destination 999"* ]] || fail "an unknown destination was not refused: $REPLY"
+expect_transmitter_dial "$TX_X" "$TX_Y" "$TX_Z" "$DIM" "$RX_X" "$RX_Y" "$RX_Z"
+if selftest_at dial; then
+    fail "SELFTEST dial: the transmitter is dialed to $DIM@[$RX_X, $RX_Y, $RX_Z] (observed: $REPLY), expected it to stay undialed (the inverted assertion proves the dial can fail) (selftest: must fail)"
+fi
+
+echo "== AI5: a player standing on the dial-by-id transmitter arrives at the receiver =="
+set_energy "$TX_X" "$TX_Y" "$TX_Z" 200000
+ctl command "execute in minecraft:the_end run tp @s $TX_X.5 $((TX_Y + 1)) $TX_Z.5" >/dev/null
+ctl wait 80 >/dev/null
+P_DIM=$(player_dim); P_POS=$(player_raw)
+echo "  dial-by-id arrival: dimension=$P_DIM position=$P_POS"
+expect_arrived "$DIM" "$RX_X.5" "$((RX_Y + 1))" "$RX_Z.5"
+
+echo "== AI5b: a once dial is spent by its teleport =="
+set_energy "$TX_X" "$TX_Y" "$TX_Z" 200000
+control dialer-dial "$DX" "$DY" "$DZ" "$R_ID" true
+[[ "$REPLY" == *"dialed the transmitter"* ]] || fail "the once dial was refused: $REPLY"
+expect_transmitter_dial "$TX_X" "$TX_Y" "$TX_Z" "$DIM" "$RX_X" "$RX_Y" "$RX_Z"
+ctl command "execute in minecraft:the_end run tp @s $TX_X.5 $((TX_Y + 1)) $TX_Z.5" >/dev/null
+ctl wait 80 >/dev/null
+P_DIM=$(player_dim); P_POS=$(player_raw)
+expect_arrived "$DIM" "$RX_X.5" "$((RX_Y + 1))" "$RX_Z.5"
+expect_transmitter_dial "$TX_X" "$TX_Y" "$TX_Z" none
+echo "  the once dial was cleared by its teleport: $REPLY"
+
+echo "== AI6: the simple dialer dials on a rising redstone edge only =="
+place_block "$SD_BLOCK" "$SDX" "$SDY" "$SDZ"
+ctl wait 8 >/dev/null
+[ "$(block_name "$SDX" "$SDY" "$SDZ")" = "$SD_BLOCK" ] || fail "the simple dialer did not place"
+control simpledialer-set "$SDX" "$SDY" "$SDZ" "$TX_X" "$TX_Y" "$TX_Z" "$R_ID" false north
+set_dial "$TX_X" "$TX_Y" "$TX_Z" none 0 0 0
+ctl wait 10 >/dev/null
+control simpledialer "$SDX" "$SDY" "$SDZ"
+[[ "$REPLY" == *"transmitter=$DIM@[$TX_X, $TX_Y, $TX_Z]"* ]] \
+    || fail "the simple dialer does not hold the transmitter: $REPLY"
+[[ "$REPLY" == *"receiver=$R_ID"* ]] || fail "the simple dialer does not hold the receiver id: $REPLY"
+[[ "$REPLY" == *"resolved=$DIM@[$RX_X, $RX_Y, $RX_Z]"* ]] \
+    || fail "the simple dialer does not resolve the receiver id through the table: $REPLY"
+ctl wait 20 >/dev/null
+expect_transmitter_dial "$TX_X" "$TX_Y" "$TX_Z" none
+echo "  no redstone: the simple dialer dialed nothing"
+ctl command "execute in minecraft:the_end run setblock $SDX $SDY $((SDZ - 1)) minecraft:redstone_block" >/dev/null
+ctl wait 20 >/dev/null
+expect_transmitter_dial "$TX_X" "$TX_Y" "$TX_Z" "$DIM" "$RX_X" "$RX_Y" "$RX_Z"
+echo "  a redstone rising edge: the simple dialer dialed the transmitter"
+set_dial "$TX_X" "$TX_Y" "$TX_Z" none 0 0 0
+ctl wait 30 >/dev/null
+expect_transmitter_dial "$TX_X" "$TX_Y" "$TX_Z" none
+echo "  still powered: an emptied dial is not re-written (the edge, not the level)"
+ctl command "execute in minecraft:the_end run setblock $SDX $SDY $((SDZ - 1)) minecraft:air" >/dev/null
+ctl wait 10 >/dev/null
+ctl command "execute in minecraft:the_end run setblock $SDX $SDY $((SDZ - 1)) minecraft:redstone_block" >/dev/null
+ctl wait 20 >/dev/null
+expect_transmitter_dial "$TX_X" "$TX_Y" "$TX_Z" "$DIM" "$RX_X" "$RX_Y" "$RX_Z"
+echo "  power off and on again: the next rising edge dialed again"
+
+echo "== AI7: the destination table survives save + relaunch =="
+ctl save >/dev/null
+ctl wait 10 >/dev/null
+ctl quit >/dev/null 2>&1 || true
+sleep 2
+launch
+ctl command "execute in minecraft:the_end run tp @s $((X0 + 2)).5 101 0.5" >/dev/null
+ctl wait 40 >/dev/null
+destinations
+[[ "$DEST_REPLY" == *"$R_ID=$DIM@[$RX_X, $RX_Y, $RX_Z]"* ]] \
+    || fail "after a relaunch the destination table lost id $R_ID: $DEST_REPLY"
+echo "  after save + relaunch: $DEST_REPLY"
+
+echo "== AI9: the dialer's receiver check answers the receiver's own mask for 5,000 FE =="
+control dialer-dial "$DX" "$DY" "$DZ" "$R_ID" false
+[[ "$REPLY" == *"dialed the transmitter"* ]] || fail "the dial before the check failed: $REPLY"
+expect_transmitter_dial "$TX_X" "$TX_Y" "$TX_Z" "$DIM" "$RX_X" "$RX_Y" "$RX_Z"
+set_energy "$DX" "$DY" "$DZ" 50000
+set_energy "$RX_X" "$RX_Y" "$RX_Z" 3000
+control dialer-check "$DX" "$DY" "$DZ" "$R_ID"
+CHECK_REPLY=$REPLY
+[[ "$CHECK_REPLY" == *"receiver power low"* ]] || fail "a 3,000 FE receiver was not reported low on power: $CHECK_REPLY"
+[[ "$CHECK_REPLY" == *"45000 FE left"* ]] || fail "the check did not cost exactly 5,000 FE: $CHECK_REPLY"
+dialer "$DX" "$DY" "$DZ"
+[ "$DL_ENERGY" = 45000 ] || fail "after one check the dialing device holds $DL_ENERGY FE, expected 45000"
+set_energy "$RX_X" "$RX_Y" "$RX_Z" 5000
+control dialer-check "$DX" "$DY" "$DZ" "$R_ID"
+[[ "$REPLY" == *": ok"* ]] || fail "a 5,000 FE receiver was not ok: $REPLY"
+[[ "$REPLY" == *"40000 FE left"* ]] || fail "the second check did not cost exactly 5,000 FE: $REPLY"
+echo "  the checks: 45,000 then 40,000 FE left, low then ok"
+control dialer-dial "$DX" "$DY" "$DZ" -1 false
+[[ "$REPLY" == *"interrupted"* ]] || fail "the interrupt was not answered as interrupted: $REPLY"
+expect_transmitter_dial "$TX_X" "$TX_Y" "$TX_Z" none
+echo "  the interrupt cleared the transmitter's dial"
+if selftest_at dial_check; then
+    fail "SELFTEST dial_check: a 3,000 FE receiver was answered 'receiver power low' and charged 5,000 FE (observed: $CHECK_REPLY), expected the check to refuse without a charge (the inverted assertion proves the check can fail) (selftest: must fail)"
+fi
+
+echo "== AI8: the dialing family on screen =="
+ctl command "execute in minecraft:the_end run tp @s $((TX_X)).5 101 $((RX_Z + 4)).5" >/dev/null
+ctl wait 10 >/dev/null
+ctl look-at "$((TX_X))" 101.5 "$DZ" >/dev/null 2>&1 || true
+ctl wait 5 >/dev/null
+ctl screenshot "$SHOT_DIR/rftoolsutility-dialing.png" \
+    || fail "the screenshot leg captured no frame (offscreen)"
+echo "  screenshot: rftoolsutility-dialing.png (the dialing device, transmitter and simple dialer)"
+
+echo "== AI10: the environmental controller's player list gates the whitelist and the blacklist =="
+ENV_BLOCK=rftoolsutility:environmental_controller
+EX=202; EY=101; EZ=6
+# The tank from the persistence phase is still standing at (202,101,6) and this is the
+# last phase, so clear the cell (and keep the floor under it) before the controller goes in.
+ctl command "execute in minecraft:the_end run setblock $EX $EY $EZ minecraft:air" >/dev/null
+ctl wait 4 >/dev/null
+env_read() { # env_read -> EN_EFFECTS EN_PLAYERS EN_ACTIVE EN_ENERGY
+    NONCE=$((NONCE + 1))
+    control environmental "$EX" "$EY" "$EZ" "$NONCE"
+    local line="$REPLY"
+    EN_EFFECTS=$(echo "$line" | sed -n 's/.*effects=\([^ ]*\).*/\1/p')
+    EN_PLAYERS=$(echo "$line" | sed -n 's/.*players=\([^ ]*\).*/\1/p')
+    EN_ACTIVE=$(echo "$line" | sed -n 's/.*active=\([a-z]*\).*/\1/p')
+    EN_ENERGY=$(echo "$line" | sed -n 's/.*energy=\([0-9]*\)\/.*/\1/p')
+    echo "  $line" >&2
+}
+env_clear() { ctl command "effect clear @s" >/dev/null; ctl wait 2 >/dev/null; }
+env_phase() { # env_phase MODE [PLAYERS] -> EN_EFFECTS EN_PLAYERS EN_ACTIVE EN_ENERGY
+    env_clear
+    if [ "$#" -ge 2 ]; then
+        control environmental-set "$EX" "$EY" "$EZ" 20 100 104 "$1" true "$2"
+    else
+        control environmental-set "$EX" "$EY" "$EZ" 20 100 104 "$1" true
+    fi
+    # Charge after the set: a fresh controller's default area (radius 50, y 30..70)
+    # costs 6,440 FE/tick and drains a buffer charged first within seconds.
+    set_energy "$EX" "$EY" "$EZ" 100000
+    ctl wait 40 >/dev/null
+    env_read
+}
+place_block "$ENV_BLOCK" "$EX" "$EY" "$EZ"
+control buffer "$EX" "$EY" "$EZ" 0 rftoolsutility:poison_module 1
+ctl command "execute in minecraft:the_end run tp @s $((EX + 2)).5 $EY $EZ.5" >/dev/null
+ctl wait 20 >/dev/null
+# The empty whitelist affects nobody (`isPlayerAffected`: whitelist contains(name)).
+env_phase whitelist
+[ "$EN_ACTIVE" = true ] || fail "the charged controller did not activate: $REPLY"
+[ -n "$EN_ENERGY" ] || fail "the readout carried no energy: $REPLY"
+[ "$EN_ENERGY" -gt 90000 ] || fail "the controller did not keep its charge: energy=$EN_ENERGY"
+[ "$EN_PLAYERS" = "-" ] || fail "a fresh controller's player list reads '$EN_PLAYERS', expected '-'"
+[ "$EN_EFFECTS" = none ] || fail "an empty whitelist affected the player: effects=$EN_EFFECTS"
+echo "  the empty whitelist: effects=none"
+# The player's own name, from the server's /list, is what the whitelist matches.
+ctl chat "/list" >/dev/null
+ctl wait 4 >/dev/null
+PLAYER_NAME=$(ctl messages 12 | jq -r '.chat[]' | sed -nE 's/.*players online: ([^,]+).*/\1/p' | head -1)
+[ -n "$PLAYER_NAME" ] || fail "the player name did not parse from /list: $(ctl messages 8 | jq -c '.chat')"
+env_phase whitelist "$PLAYER_NAME"
+[ "$EN_PLAYERS" = "$PLAYER_NAME" ] || fail "the whitelist did not save $PLAYER_NAME: $REPLY"
+[ "$EN_EFFECTS" = minecraft:poison@1 ] || fail "the whitelisted player read effects=$EN_EFFECTS, expected minecraft:poison@1"
+WL_EFFECTS=$EN_EFFECTS
+echo "  the whitelist of $PLAYER_NAME: effects=$WL_EFFECTS"
+# The same name in a blacklist excludes the player.
+env_phase blacklist "$PLAYER_NAME"
+[ "$EN_EFFECTS" = none ] || fail "the blacklisted player read effects=$EN_EFFECTS, expected none"
+echo "  the blacklist of $PLAYER_NAME: effects=none"
+# Someone else listed leaves the player affected.
+env_phase blacklist SomebodyElse
+[ "$EN_EFFECTS" = minecraft:poison@1 ] || fail "a blacklist of SomebodyElse left the player at effects=$EN_EFFECTS, expected minecraft:poison@1"
+echo "  the blacklist of SomebodyElse: effects=minecraft:poison@1"
+# A dash clears the list again.
+env_phase whitelist -
+[ "$EN_PLAYERS" = "-" ] && [ "$EN_EFFECTS" = none ] \
+    || fail "a dash did not clear the list: players=$EN_PLAYERS effects=$EN_EFFECTS"
+env_clear
+ctl screenshot "$SHOT_DIR/rftoolsutility-environmental-players.png" \
+    || fail "the screenshot leg captured no frame (offscreen)"
+echo "  screenshot: rftoolsutility-environmental-players.png (the controller and its module)"
+if selftest_at environmental_players; then
+    fail "SELFTEST environmental_players: the whitelisted player read effects=$WL_EFFECTS, expected the list to be ignored (the inverted assertion proves the list can fail) (selftest: must fail)"
+fi
+
+echo "== AI11: the tablet reads a redstone module on its linked screen =="
+# Slice 72: the tablet's one-line readout took only the first text module; a
+# redstone module on the linked screen now renders its own text, the channel's
+# value from the world table (RedstoneClientScreenModule.render: the exact
+# number in analog mode, the yes/no text digitally).
+TB_SCREEN_X=204; TB_SCREEN_Y=101; TB_SCREEN_Z=-2
+TB_TX=200; TB_TY=101; TB_TZ=-6
+# A fresh strip for this last phase's blocks: no earlier machine may share a cell.
+ctl command "execute in minecraft:the_end run fill 198 $TB_TY -17 204 $TB_TY -1 minecraft:air" >/dev/null
+ctl wait 10 >/dev/null
+place_block "rftoolsutility:screen" "$TB_SCREEN_X" "$TB_SCREEN_Y" "$TB_SCREEN_Z"
+place_block "rftoolsutility:redstone_transmitter" "$TB_TX" "$TB_TY" "$TB_TZ"
+ctl chat "/rftoolsutility redstone-set $TB_TX $TB_TY $TB_TZ 9 true north" >/dev/null
+ctl wait 12 >/dev/null
+# `redstone-set` answers "Redstone channel set to 9, analog=true, input to the north." with no
+# `/rftoolsutility` prefix, so `control`'s prefix picker cannot read it (it took an older line).
+TB_SET=$(ctl messages 12 | jq -r '.chat[]' | grep -m1 'Redstone channel set to 9' || true)
+[ -n "$TB_SET" ] || fail "the transmitter did not take channel 9: $(ctl messages 12 | jq -r '.chat[]' | head -3 | tr '\n' '|')"
+echo "  $TB_SET" >&2
+# Nine dust fed by a redstone block: the ninth, the transmitter's input, settles
+# at 15 - 8 = 7 (each dust decrements by one).
+ctl command "execute in minecraft:the_end run fill $TB_TX $TB_TY -15 $TB_TX $TB_TY -7 minecraft:redstone_wire" >/dev/null
+ctl wait 6 >/dev/null
+ctl command "execute in minecraft:the_end run setblock $TB_TX $TB_TY -16 minecraft:redstone_block" >/dev/null
+ctl wait 30 >/dev/null
+TB_LINE_STATE=$(ctl block "$TB_TX" "$TB_TY" -7 | jq -r '.state // empty')
+[[ "$TB_LINE_STATE" == *"power=7"* ]] \
+    || fail "the dust line at [$TB_TX,$TB_TY,-7] reads '$TB_LINE_STATE', expected power=7"
+TB_NONCE=700
+tablet_read() {
+    TB_NONCE=$((TB_NONCE + 1))
+    ctl chat "/rftoolsutility tablet $TB_NONCE" >/dev/null
+    ctl wait 8 >/dev/null
+    TB_REPLY=$(ctl messages 12 | jq -r '.chat[]' | grep -m1 "nonce=$TB_NONCE" || true)
+    [ -n "$TB_REPLY" ] || fail "no tablet reply for nonce $TB_NONCE"
+    echo "  $TB_REPLY" >&2
+}
+ctl give rftoolsutility:tablet_screen 1 >/dev/null
+ctl wait 6 >/dev/null
+hold "rftoolsutility:tablet_screen"
+control tablet-link "$TB_SCREEN_X" "$TB_SCREEN_Y" "$TB_SCREEN_Z"
+[[ "$REPLY" == *"screen=minecraft:the_end@[$TB_SCREEN_X, $TB_SCREEN_Y, $TB_SCREEN_Z]"* ]] \
+    || fail "the tablet did not link to the screen: $REPLY"
+control screen-redstone "$TB_SCREEN_X" "$TB_SCREEN_Y" "$TB_SCREEN_Z" 0 9 true
+[[ "$REPLY" == *"[0]=redstone:channel=9 value=7"* ]] \
+    || fail "the analog redstone module did not read 7 on the screen: $REPLY"
+tablet_read
+[[ "$TB_REPLY" == *"line=7"* ]] \
+    || fail "the tablet did not read the analog redstone module's 7: $TB_REPLY"
+if selftest_at tablet_redstone; then
+    fail "SELFTEST tablet_redstone: the tablet reads line=7 for channel 9 at power 7 (observed: $TB_REPLY), expected no redstone line (the inverted assertion proves the tablet redstone read can fail) (selftest: must fail)"
+fi
+
+echo "== AI11b: the drained channel reads 0, and a digital module reads on/off =="
+ctl command "execute in minecraft:the_end run setblock $TB_TX $TB_TY -16 minecraft:air" >/dev/null
+ctl wait 30 >/dev/null
+TB_LINE_STATE=$(ctl block "$TB_TX" "$TB_TY" -7 | jq -r '.state // empty')
+[[ "$TB_LINE_STATE" == *"power=0"* ]] \
+    || fail "the drained dust at [$TB_TX,$TB_TY,-7] reads '$TB_LINE_STATE', expected power=0"
+tablet_read
+[[ "$TB_REPLY" == *"line=0"* ]] \
+    || fail "the tablet did not follow the drained channel to 0: $TB_REPLY"
+control screen-redstone "$TB_SCREEN_X" "$TB_SCREEN_Y" "$TB_SCREEN_Z" 0 9 false
+ctl command "execute in minecraft:the_end run setblock $TB_TX $TB_TY -16 minecraft:redstone_block" >/dev/null
+ctl wait 30 >/dev/null
+tablet_read
+[[ "$TB_REPLY" == *"line=on"* ]] \
+    || fail "the digital tablet module did not read on at power 7: $TB_REPLY"
+ctl command "execute in minecraft:the_end run tp @s 202.5 $TB_TY -1.5" >/dev/null
+ctl wait 10 >/dev/null
+ctl look-at-block "$TB_SCREEN_X" "$TB_SCREEN_Y" "$TB_SCREEN_Z" west >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+ctl screenshot "$SHOT_DIR/rftoolsutility-tablet-redstone.png" \
+    || fail "the screenshot leg captured no frame (offscreen)"
+echo "  screenshot: rftoolsutility-tablet-redstone.png (the screen and the held tablet)"
+ctl command "execute in minecraft:the_end run setblock $TB_TX $TB_TY -16 minecraft:air" >/dev/null
+ctl wait 30 >/dev/null
+tablet_read
+[[ "$TB_REPLY" == *"line=off"* ]] \
+    || fail "the digital tablet module did not read off at power 0: $TB_REPLY"
+
+echo "== AI12: the tablet reads a block-monitor module on its linked screen =="
+# Slice 76: the monitor mode (channel -1) asks the block beside its target for
+# the signal toward the target (RedstoneScreenModule.getData), resolved through
+# the screen's own level; the tablet line renders that resolved signal like the
+# screen readout does (RedstoneClientScreenModule.render: the exact number in
+# analog mode, the yes/no text digitally).
+TM_TX=200; TM_TY=101; TM_TZ=-3
+ctl command "execute in minecraft:the_end run setblock $TM_TX $TM_TY $TM_TZ minecraft:stone" >/dev/null
+ctl command "execute in minecraft:the_end run setblock $((TM_TX - 1)) $TM_TY $TM_TZ minecraft:redstone_block" >/dev/null
+ctl wait 8 >/dev/null
+control screen-redstone-monitor "$TB_SCREEN_X" "$TB_SCREEN_Y" "$TB_SCREEN_Z" 0 "$TM_TX" "$TM_TY" "$TM_TZ" west true
+[[ "$REPLY" == *"[0]=redstone:channel=-1 target=$TM_TX,$TM_TY,$TM_TZ side=west active=true value=15 analog=true text=15"* ]] \
+    || fail "the monitor module did not read 15 from the redstone block: $REPLY"
+tablet_read
+[[ "$TB_REPLY" == *"line=15"* ]] \
+    || fail "the tablet did not read the block monitor's 15: $TB_REPLY"
+if selftest_at tablet_monitor; then
+    fail "SELFTEST tablet_monitor: the tablet reads line=15 for the block monitor at power 15 (observed: $TB_REPLY), expected no block-monitor line (the inverted assertion proves the tablet monitor read can fail) (selftest: must fail)"
+fi
+# The differential: the same module beside stone reads 0.
+ctl command "execute in minecraft:the_end run setblock $((TM_TX - 1)) $TM_TY $TM_TZ minecraft:stone" >/dev/null
+ctl wait 8 >/dev/null
+tablet_read
+[[ "$TB_REPLY" == *"line=0"* ]] \
+    || fail "the tablet did not follow the monitor to 0 beside stone: $TB_REPLY"
+# Digital mode: on while the redstone block is there, off with the source removed.
+ctl command "execute in minecraft:the_end run setblock $((TM_TX - 1)) $TM_TY $TM_TZ minecraft:redstone_block" >/dev/null
+ctl wait 8 >/dev/null
+control screen-redstone-monitor "$TB_SCREEN_X" "$TB_SCREEN_Y" "$TB_SCREEN_Z" 0 "$TM_TX" "$TM_TY" "$TM_TZ" west false
+tablet_read
+[[ "$TB_REPLY" == *"line=on"* ]] \
+    || fail "the digital tablet monitor did not read on at power 15: $TB_REPLY"
+ctl screenshot "$SHOT_DIR/rftoolsutility-tablet-monitor.png" \
+    || fail "the screenshot leg captured no frame (offscreen)"
+echo "  screenshot: rftoolsutility-tablet-monitor.png (the screen module and the held tablet)"
+ctl command "execute in minecraft:the_end run fill $((TM_TX - 1)) $TM_TY $TM_TZ $TM_TX $TM_TY $TM_TZ minecraft:air" >/dev/null
+ctl wait 8 >/dev/null
+tablet_read
+[[ "$TB_REPLY" == *"line=off"* ]] \
+    || fail "the digital tablet monitor did not read off with the source removed: $TB_REPLY"
+
+echo "== AJ: the wire passes its input side's strength to its output side only =="
+# The wire was ported in slice 19; this is its proof in the default leg at 7ec3f5b.
+# A redstone block on a north-facing wire's input side lights a vanilla lamp against
+# its output side and stamps the wire's own state at signal 15; the block removed
+# darkens both; a second wire in the chain reads the first's strength unchanged
+# (`WireTileEntity.getRedstoneOutput` returns its cached powerLevel as-is - a wire is
+# a pass-through, not vanilla dust's one-per-block decrement).
+WX=200; WY=101
+W_IN=-19; W_1=-18; W_2=-17; W_LAMP1=-17; W_LAMP2=-16
+ctl command "execute in minecraft:the_end run fill $((WX - 1)) $WY -20 $((WX + 3)) $((WY + 1)) -14 minecraft:air" >/dev/null
+ctl wait 8 >/dev/null
+ctl command "gamemode creative" >/dev/null
+ctl wait 4 >/dev/null
+wire_state() { ctl block "$1" "$2" "$3" | jq -r '.state // empty'; }
+lamp_lit() { wire_state "$1" "$2" "$3" | grep -q 'lit=true'; }
+wire_signal() { wire_state "$1" "$2" "$3" | sed -n 's/.*signal=\([0-9][0-9]*\).*/\1/p'; }
+wire_read() { # wire_read X Y Z -> Q_INPUT Q_POWER Q_OUTPUT Q_FORWARD Q_FACING Q_LAMP
+    NONCE=$((NONCE + 1))
+    say "rftoolsutility wire $1 $2 $3 $NONCE"
+    ctl wait 12 >/dev/null
+    local line
+    line=$(ctl messages 20 | jq -r '.chat[]' | grep -m1 "nonce=$NONCE" || true)
+    [ -n "$line" ] || fail "no fresh /rftoolsutility wire reply for nonce $NONCE at $1,$2,$3: $(ctl messages 8 | jq -c '.chat')"
+    echo "  $line" >&2
+    Q_INPUT=$(sed -n 's/.*input=\([0-9-]*\).*/\1/p' <<<"$line")
+    Q_POWER=$(sed -n 's/.*power=\([0-9-]*\).*/\1/p' <<<"$line")
+    Q_OUTPUT=$(sed -n 's/.*output=\([0-9-]*\).*/\1/p' <<<"$line")
+    Q_FORWARD=$(sed -n 's/.*forward=\(\[[^]]*\]\).*/\1/p' <<<"$line")
+    Q_FACING=$(sed -n 's/.*facing=\([a-z]*\).*/\1/p' <<<"$line")
+    Q_LAMP=$(sed -n 's/.*lamp=\([a-z]*\).*/\1/p' <<<"$line")
+    [ -n "$Q_INPUT" ] && [ -n "$Q_POWER" ] && [ -n "$Q_OUTPUT" ] && [ -n "$Q_FORWARD" ] \
+        && [ -n "$Q_FACING" ] && [ -n "$Q_LAMP" ] \
+        || fail "the wire line did not parse: $line"
+    [ "$Q_POWER" = "$Q_OUTPUT" ] || fail "the wire's power and output disagree in the reply: $line"
+}
+
+echo "== AJ0: the wire is placed from its item and set north, and the lamp is dark unfed =="
+place_block "rftoolsutility:wire" "$WX" "$WY" "$W_1"
+ctl chat "/rftoolsutility wire-set $WX $WY $W_1 north" >/dev/null
+ctl wait 8 >/dev/null
+ctl command "execute in minecraft:the_end run setblock $WX $WY $W_LAMP1 minecraft:redstone_lamp" >/dev/null
+ctl wait 20 >/dev/null
+wire_read "$WX" "$WY" "$W_1"
+[ "$Q_INPUT" = 0 ] && [ "$Q_POWER" = 0 ] && [ "$Q_FACING" = north ] \
+    || fail "a fresh, unfed wire reads input=$Q_INPUT power=$Q_POWER facing=$Q_FACING, expected 0/0/north"
+[ "$Q_FORWARD" = "[$WX, $WY, $((W_1 + 1))]" ] \
+    || fail "the north-facing wire forwards to $Q_FORWARD, expected the lamp side [$WX, $WY, $((W_1 + 1))]"
+if lamp_lit "$WX" "$WY" "$W_LAMP1"; then fail "the lamp is lit with no source"; fi
+
+echo "== AJ1: a redstone block on the input side lights the lamp on the output side =="
+ctl command "execute in minecraft:the_end run setblock $WX $WY $W_IN minecraft:redstone_block" >/dev/null
+ctl wait 30 >/dev/null
+lamp_lit "$WX" "$WY" "$W_LAMP1" \
+    || fail "the lamp against the wire's output side is dark while the input side is fed: $(wire_state $WX $WY $W_LAMP1)"
+[ "$(wire_signal $WX $WY $W_1)" = 15 ] \
+    || fail "the fed wire's signal state is '$(wire_signal $WX $WY $W_1)', expected 15: $(wire_state $WX $WY $W_1)"
+wire_read "$WX" "$WY" "$W_1"
+[ "$Q_INPUT" = 15 ] && [ "$Q_POWER" = 15 ] \
+    || fail "the fed wire reads input=$Q_INPUT power=$Q_POWER, expected 15/15"
+[ "$Q_LAMP" = lit ] || fail "the wire's live lamp read is $Q_LAMP, expected lit"
+
+echo "== AJ2: removing the redstone block darkens the lamp and the wire =="
+ctl command "execute in minecraft:the_end run setblock $WX $WY $W_IN minecraft:air" >/dev/null
+ctl wait 30 >/dev/null
+if lamp_lit "$WX" "$WY" "$W_LAMP1"; then fail "the lamp stayed lit after the redstone block was removed"; fi
+[ "$(wire_signal $WX $WY $W_1)" = 0 ] \
+    || fail "the unfed wire's signal state is '$(wire_signal $WX $WY $W_1)', expected 0"
+wire_read "$WX" "$WY" "$W_1"
+[ "$Q_INPUT" = 0 ] && [ "$Q_POWER" = 0 ] \
+    || fail "the unfed wire reads input=$Q_INPUT power=$Q_POWER, expected 0/0"
+
+echo "== AJ3: a second wire in the chain reads the first's strength unchanged =="
+ctl command "execute in minecraft:the_end run setblock $WX $WY $W_LAMP1 minecraft:air" >/dev/null
+place_block "rftoolsutility:wire" "$WX" "$WY" "$W_2"
+ctl chat "/rftoolsutility wire-set $WX $WY $W_2 north" >/dev/null
+ctl wait 8 >/dev/null
+ctl command "execute in minecraft:the_end run setblock $WX $WY $W_LAMP2 minecraft:redstone_lamp" >/dev/null
+ctl command "execute in minecraft:the_end run setblock $WX $WY $W_IN minecraft:redstone_block" >/dev/null
+ctl wait 40 >/dev/null
+wire_read "$WX" "$WY" "$W_1"
+W1_POWER=$Q_POWER
+wire_read "$WX" "$WY" "$W_2"
+[ "$Q_INPUT" = 15 ] || fail "the second wire reads input=$Q_INPUT, expected 15 from the first wire"
+[ "$Q_POWER" = "$W1_POWER" ] \
+    || fail "the second wire passes $Q_POWER, the first $W1_POWER - a wire chain must pass the same strength"
+[ "$Q_POWER" = 15 ] \
+    || fail "the chain's second wire passes $Q_POWER, expected 15 (the artefact passes powerLevel through; vanilla dust's one-per-block decrement is not this block's rule)"
+lamp_lit "$WX" "$WY" "$W_LAMP2" || fail "the lamp at the end of the two-wire chain is dark"
+
+echo "== AJ4: the wire run on screen =="
+ctl command "execute in minecraft:the_end run tp @s 202.5 $WY -17.5" >/dev/null
+ctl wait 10 >/dev/null
+ctl look-at-block "$WX" "$WY" "$W_2" east >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+ctl screenshot "$SHOT_DIR/rftoolsutility-wire.png" \
+    || fail "the screenshot leg captured no frame (offscreen)"
+echo "  screenshot: rftoolsutility-wire.png (the fed two-wire chain and its lamp)"
+if selftest_at wire; then
+    fail "SELFTEST wire: the redstone block feeds the wire chain and the far lamp is lit (observed: $(wire_state $WX $WY $W_LAMP2)), expected it dark (the inverted assertion proves the wire leg can fail) (selftest: must fail)"
+fi
+
+echo "== AK0: a fresh tank and its working cells =="
+FX=202; FY=101; FZ=10
+ctl command "execute in minecraft:the_end run fill $((FX - 1)) $FY $FZ $((FX + 1)) $((FY + 2)) $FZ minecraft:air" >/dev/null
+ctl wait 4 >/dev/null
+ctl command "execute in minecraft:the_end run setblock $FX 100 $FZ minecraft:stone" >/dev/null
+ctl command "execute in minecraft:the_end run setblock $FX $FY $FZ rftoolsutility:tank" >/dev/null
+ctl command "gamemode survival" >/dev/null
+ctl wait 8 >/dev/null
+[ "$(block_name "$FX" "$FY" "$FZ")" = "$BLOCK" ] \
+    || fail "the tank did not set at $FX,$FY,$FZ: $(ctl block "$FX" "$FY" "$FZ" | jq -c .)"
+info "$FX" "$FY" "$FZ"
+expect_amount 0
+
+# The tank's one-slot menu (`TankTE.CONTAINER_FACTORY` / `data/rftoolsutility/horizon/menu/tank.json`):
+# an empty-hand click opens the block's own content menu on the integrated screen;
+# `ctl click-slot` puts a bucket into (or takes it out of) the filter slot.
+open_tank_menu() { # X Y Z -> FILTER_SLOT
+    ctl command "execute in minecraft:the_end run tp @s $(($1 - 2)).5 $2 $3.5" >/dev/null
+    ctl wait 6 >/dev/null
+    # An empty *hand* opens the menu; select an empty hotbar slot so the bucket
+    # held in hotbar.0 stays available to click into the filter slot.
+    ctl select 9 >/dev/null
+    ctl wait 4 >/dev/null
+    ctl look-at-block "$1" "$2" "$3" west >/dev/null 2>&1 || true
+    ctl wait 2 >/dev/null
+    ctl interact "$1" "$2" "$3" >/dev/null || fail "the interact did not open the tank menu"
+    ctl wait-for screen container --timeout 10 >/dev/null \
+        || fail "the tank did not open a menu (screen=$(ctl state | jq -r '.screen // ""'))"
+    # Let the client finish building the container layout before synthesizing
+    # pixel clicks: click-slot uses slot_position() while the hit test uses the
+    # last built layout, so a click on the first frame can land on a stale rect.
+    ctl wait 12 >/dev/null
+    local n
+    n=$(ctl screen | jq '[.slots[] | select(.slot >= 300)] | length')
+    [ "$n" = 1 ] || fail "the tank menu shows $n container slots, expected 1: $(ctl screen | jq -c '.slots')"
+    FILTER_SLOT=$(ctl screen | jq -r '[.slots[] | select(.slot >= 300) | .slot] | .[0]')
+    echo "  tank menu filter slot: $FILTER_SLOT ($(ctl screen | jq -c --argjson s "$FILTER_SLOT" '[.slots[] | select(.slot == $s)]')))" >&2
+}
+
+filter_items() { # read the tank block entity's Items tag from the server (/data get)
+    ctl command "data get block $FX $FY $FZ Items" >/dev/null
+    ctl wait 4 >/dev/null
+    ctl messages 10 | jq -r '.chat[]' | grep -m1 'has the following block data' || true
+}
+
+menu_put_filter() { # ITEM -> picks ITEM from the hotbar and clicks it into FILTER_SLOT
+    hold "$1"
+    open_tank_menu "$FX" "$FY" "$FZ"
+    local src
+    src=$(ctl screen | jq -r --arg i "$1" '[.slots[] | select(.slot < 300 and .item == $i) | .slot][0] // ""')
+    [ -n "$src" ] || fail "$1 is not in the open tank menu's inventory slots: $(ctl screen | jq -c '.slots')"
+    ctl click-slot "$src" >/dev/null || fail "cannot pick up $1 from slot $src"
+    ctl wait 6 >/dev/null
+    echo "  after pick: slots=$(ctl screen | jq -c '[.slots[] | select(.item != null)]'); carried=$(ctl menu | jq -c '.carried')" >&2
+    ctl click-slot "$FILTER_SLOT" >/dev/null || fail "cannot click $1 into filter slot $FILTER_SLOT"
+    ctl wait 12 >/dev/null
+    echo "  after place: slots=$(ctl screen | jq -c '[.slots[] | select(.item != null)]'); carried=$(ctl menu | jq -c '.carried'); nbt=$(filter_items)" >&2
+    ctl close >/dev/null 2>&1 || true
+    ctl wait 6 >/dev/null
+    open_tank_menu "$FX" "$FY" "$FZ"
+    echo "  reopened filter slot: $(ctl screen | jq -c --argjson s "$FILTER_SLOT" '[.slots[] | select(.slot == $s)]'); slots=$(ctl screen | jq -c '[.slots[] | select(.item != null)]'); carried=$(ctl menu | jq -c '.carried')" >&2
+    ctl close >/dev/null 2>&1 || true
+    ctl wait 4 >/dev/null
+    if filter_items | grep -q "$1"; then
+        echo "  the tank's filter slot holds $1 (server block data)" >&2
+    else
+        fail "the tank's filter slot does not hold $1 after the menu click: $(filter_items)"
+    fi
+}
+
+echo "== AK1: a water bucket clicked into the tank's menu filter slot =="
+menu_put_filter "$WATER_BUCKET"
+
+echo "== AK2: the water filter refuses lava and still admits water =="
+click_with "$FX" "$FY" "$FZ" "$LAVA_BUCKET"
+info "$FX" "$FY" "$FZ"
+if selftest_at tank_filter; then
+    echo "(selftest: asserting the lava click was accepted)"
+    expect_amount "$BUCKET"
+    [ "$FLUID" = "minecraft:lava" ] || fail "the selftest expected lava, the tank holds '$FLUID'"
+    fail "SELFTEST tank_filter: the water-filtered tank accepted lava ($AMOUNT mB of $FLUID), expected the lava click to be refused (the inverted assertion proves the filter lock can fail) (selftest: must fail)"
+else
+    expect_amount 0
+    [ "$FLUID" = empty ] || fail "the water-filtered tank took '$FLUID' (the filter may be empty: check the menu slot reply above)"
+    expect_held "$LAVA_BUCKET"
+fi
+click_with "$FX" "$FY" "$FZ" "$WATER_BUCKET"
+info "$FX" "$FY" "$FZ"
+expect_amount "$BUCKET"
+[ "$FLUID" = "minecraft:water" ] || fail "the filtered tank holds '$FLUID', expected minecraft:water"
+click_with "$FX" "$FY" "$FZ" "$EMPTY_BUCKET"
+info "$FX" "$FY" "$FZ"
+expect_amount 0
+echo "  filter water: lava refused, water filled, drained back to $AMOUNT mB"
+
+echo "== AK3: clear the filter through the menu, and lava is accepted =="
+open_tank_menu "$FX" "$FY" "$FZ"
+echo "  before clear: filter slot=$(ctl screen | jq -c --argjson s "$FILTER_SLOT" '[.slots[] | select(.slot == $s)]'); carried=$(ctl menu | jq -c '.carried')" >&2
+ctl click-slot "$FILTER_SLOT" >/dev/null || fail "cannot take the filter stack out of slot $FILTER_SLOT"
+ctl wait 12 >/dev/null
+echo "  after clear click: filter slot=$(ctl screen | jq -c --argjson s "$FILTER_SLOT" '[.slots[] | select(.slot == $s)]'); carried=$(ctl menu | jq -c '.carried'); nbt=$(filter_items)" >&2
+ctl close >/dev/null 2>&1 || true
+ctl wait 6 >/dev/null
+if filter_items | grep -q "$WATER_BUCKET"; then
+    fail "the filter slot still holds $WATER_BUCKET after clearing through the menu: $(filter_items)"
+fi
+echo "  no filter: the filter slot is empty (server block data)" >&2
+click_with "$FX" "$FY" "$FZ" "$LAVA_BUCKET"
+info "$FX" "$FY" "$FZ"
+expect_amount "$BUCKET"
+[ "$FLUID" = "minecraft:lava" ] || fail "the cleared tank holds '$FLUID', expected minecraft:lava"
+echo "  no filter: the same lava bucket fills $AMOUNT mB"
+
+echo "== AK4: the filtered tank and its menu on screen =="
+menu_put_filter "$WATER_BUCKET"
+open_tank_menu "$FX" "$FY" "$FZ"
+ctl command "execute in minecraft:the_end run tp @s $((FX - 3)).5 101 $FZ.5" >/dev/null
+ctl wait 8 >/dev/null
+ctl look-at-block "$FX" "$FY" "$FZ" west >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+ctl screenshot "$SHOT_DIR/rftoolsutility-tank-filter.png" \
+    || fail "the screenshot leg captured no frame (offscreen)"
+echo "  screenshot: rftoolsutility-tank-filter.png (the tank's open menu with the water bucket filter)"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4 >/dev/null
+
+echo "PASS: a fresh tank is empty (level 0); a water bucket fills exactly 1,000 mB, swaps the hand to an empty bucket and raises the block's level to 1; an empty bucket drains exactly 1,000 mB back and restores the water bucket and level 0; at 31,500 mB one more bucket does not fit; the capacity is exactly 32,000 mB; a lava bucket is refused by a water tank; an empty bucket on an empty tank does nothing; the same click fills a vanilla cauldron (so the click path works); 5,000 mB of water survive save + relaunch with the level re-mirrored to 2; a broken 5,000 mB tank drops one tank whose item carries minecraft:block_entity_data with that water, and placing that item restores a 5,000 mB tank at level 2; an empty tank's item carries no block-entity data and places back empty; an item doctored to 99,999 mB places a tank clamped to the 32,000 mB capacity; a crafter placed from its item is empty and knows no recipe; a recipe is taught from the engine's crafting table while a fifth slot and a smelting recipe are refused; no energy crafts nothing; 5,000 FE and three logs become twelve planks for exactly 300 FE; an input the recipe does not take is left alone; a full output buffer refuses the operation without consuming or spending; chained crafting in int mode turns four logs into four crafting tables for 400 FE; a broken crafter keeps its recipes, buffer and energy on its own item, which placing back restores; its loot is gated by the iron-tool tag, so a wooden pickaxe drops nothing and an iron one drops it; a spawner placed from its item knows no mob, holds no FE and no matter, and 70 mob recipes are in force; a mob no recipe names is refused while minecraft:zombie is set from its own 800 FE recipe with its own matter amounts; with no energy it spawns nothing; with no energy it spawns nothing, and 800 FE with the three matter stores empty spawns nothing and keeps its 800 FE (the matter gate); one matter type one unit short spawns nothing and spends nothing; exactly the recipe's 0.1/0.2/20 and its 800 FE spawn exactly one zombie within 12 blocks and leave 0 FE and empty stores; a surplus of 1.1/1.2/21 spawns one more and leaves exactly 1 in every store (each short by its own amount), and re-setting the same mob keeps them; minecraft:blaze costs its own 1,000 FE and its own 0.1/0.5/30 matter and spawns one blaze, and setting a new mob clears the previous mob's matter; a broken spawner's item carries its mob, its numbers and its matter, which placing it back restores; a crafter3 keeps eight taught recipes and, stocked for eight cycles and charged 800 FE, runs exactly eight cycles with all eight products (0 FE left); a crafter2 keeps four recipes and refuses a fifth; the same eight teaches and the same stock on a crafter1 stop at its two recipes and craft only their two products; a broken crafter3's item carries all eight recipes in minecraft:block_entity_data, which placing it back keeps; and with the same crafter and spawner at the same x,y,z in the End and the Overworld, only the fed End pair acts — twelve planks for 300 FE and one zombie at its own spawn point for its FE and its matter — while the unfed Overworld twin keeps its buffer, its energy, its matter and its spawn point empty; a matter beamer placed from its item is unlinked, empty and dark, a link must name a spawner within eight blocks and its own position unlinks it, 4,000 FE and eight rotten flesh are two sends of 2,000 FE each into the zombie recipe's first store (6 left, 2,0,0), dirt feeds the second (2,2,0), the living beef feeds the third at its 1.5 yield (2,2,3), a material the recipe does not take and a machine at 0 FE and an unpowered machine and an empty slot all send nothing, and a broken beamer's item carries its destination, its material and its energy back; a dialing device beside a transmitter sees exactly that transmitter and the registered receiver as a destination; dialing by destination id points the transmitter at the receiver for 1,000 FE while an unknown id is refused and changes nothing; a player standing on the dial-by-id transmitter arrives at the receiver; and the simple dialer dials on a redstone rising edge only (a held signal never re-dials), a once dial is spent by the teleport it performs, with the destination table surviving save + relaunch; and a dialing device's receiver check charges exactly 5,000 FE and answers the receiver's own mask (receiver power low at 3,000 FE, ok at 5,000), while an interrupt clears the transmitter's dial; and the environmental controller's player list gates its whitelist and blacklist: an empty whitelist affects nobody, the whitelisted player gets poison, a blacklist of that player excludes them and a blacklist of someone else does not, and a dash clears the list; and the tablet reads a redstone module on its linked screen: the analog module prints channel 9's exact 7 (the dust line at power 7) and 0 after the line drains, and the digital module prints on then off; and the wire passes its input side's strength to its output side only: a redstone block on its input side lights the lamp against its output side and stamps its own state at signal 15, removing the block darkens both, and a second wire in the chain reads the same 15 (a pass-through, not vanilla dust's decrement); and a water bucket clicked into the tank's own menu filter slot: lava is refused while water still fills, and taking the bucket back out of the menu filter slot lets the same lava bucket fill (the refusal is the filter's)"

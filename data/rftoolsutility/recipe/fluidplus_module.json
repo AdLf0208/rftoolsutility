@@ -1,0 +1,18 @@
+{
+  "category": "misc",
+  "key": {
+    "M": "rftoolsutility:fluid_module",
+    "o": "#c:ender_pearls",
+    "z": "#c:ingots/gold"
+  },
+  "pattern": [
+    " o ",
+    "zMz",
+    " o "
+  ],
+  "result": {
+    "count": 1,
+    "id": "rftoolsutility:fluidplus_module"
+  },
+  "type": "minecraft:crafting_shaped"
+}
